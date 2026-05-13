@@ -2,7 +2,8 @@
 
 import re
 import sys
-from typing import Any, Callable
+from collections.abc import Callable
+from typing import Any
 
 from _pytest.logging import LoggingPlugin, _remove_ansi_escape_sequences, catching_logs
 

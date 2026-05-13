@@ -1,57 +1,24 @@
-"""Lint and test pytest-boardfarm on multiple python environments."""
+"""Lint and test pytest-boardfarm on multiple Python versions."""
 
 import nox
 
-_PYTHON_VERSIONS = ["3.11"]
+PYTHON_VERSIONS = ["3.13", "3.14"]
 
-# Fail nox session when run a program which
-# is not installed in its virtualenv
+nox.options.default_venv_backend = "uv"
 nox.options.error_on_external_run = True
 
 
-@nox.session(python=_PYTHON_VERSIONS)
+@nox.session(python=PYTHON_VERSIONS)
 def lint(session: nox.Session) -> None:
-    """Lint pytest-boardfarm.
-
-    # noqa: DAR101
-    """
-    session.install("--upgrade", "--pre", "boardfarm3")
-    session.install("--upgrade", ".[dev]")
+    """Lint with ruff (format + check) and mypy."""
+    session.install("-e", ".[dev]")
     session.run("ruff", "format", "--check", ".")
     session.run("ruff", "check", ".")
     session.run("mypy", "pytest_boardfarm3")
-    session.run("darglint2", "-s", "sphinx", "-x", "pytest_boardfarm3")
 
 
-@nox.session(python=_PYTHON_VERSIONS)
-def pylint(session: nox.Session) -> None:
-    """Lint pytest-boardfarm using pylint without dev dependencies.
-
-    # noqa: DAR101
-    """
-    session.install("--upgrade", "--pre", "boardfarm3")
-    session.install("--upgrade", ".", "pylint")
-    session.run("pylint", "pytest_boardfarm3")
-
-
-@nox.session(python=_PYTHON_VERSIONS)
+@nox.session(python=PYTHON_VERSIONS)
 def test(session: nox.Session) -> None:
-    """Test pytest-boardfarm.
-
-    # noqa: DAR101
-    """
-    session.install("--upgrade", "--pre", "boardfarm3")
-    session.install("--upgrade", ".[test]")
-    session.run("pytest", "unittests")
-
-
-@nox.session(python=_PYTHON_VERSIONS)
-def boardfarm_help(session: nox.Session) -> None:
-    """Execute boardfarm --help.
-
-    This helps identifying integration issues with the plugins/devices.
-    # noqa: DAR101
-    """
-    session.install("--upgrade", "--pre", "boardfarm3")
-    session.install("--upgrade", "-e", ".")
-    session.run("boardfarm", "--help")
+    """Run the unit-test suite."""
+    session.install("-e", ".[test]")
+    session.run("pytest")

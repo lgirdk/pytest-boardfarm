@@ -1,3 +1,15 @@
+## 1.1.0 (2026-05-13)
+
+### Feat
+
+- **pytest-boardfarm**: update py version to 3.14
+
+## 2.0.0 (2026-05-13)
+
+### Fix
+
+- add device manager to hookspecs
+
 ## 1.0.0 (2025-09-15)
 
 ### BREAKING CHANGE
