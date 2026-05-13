@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from typing import TYPE_CHECKING
 
 import pytest
@@ -29,7 +29,7 @@ if TYPE_CHECKING:
 
 BOARDFARM_PLUGIN_NAME = "_boardfarm"
 
-THIS_TZ = datetime.now(timezone.utc).astimezone().tzinfo
+THIS_TZ = datetime.now(UTC).astimezone().tzinfo
 
 
 class BoardfarmPlugin:
