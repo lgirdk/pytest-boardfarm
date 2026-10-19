@@ -186,6 +186,56 @@ def test_the_names_of_the_runs_env_survive_the_bundles_redaction(
     assert "UIM_PWD" in json.dumps(redact(mode.summary(None, cancelled=False)))
 
 
+# What pytest writes when Ctrl-C lands in a test's body: the progress file has
+# no result for the test, and junit lists it as an empty testcase.
+_JUNIT_EMPTY_CASE = (
+    '<testsuites><testsuite name="pytest" errors="0" failures="0" skipped="0"'
+    ' tests="0"><testcase time="0.000" /></testsuite></testsuites>'
+)
+_PROGRESS_INTERRUPTED = (
+    '{"event": "collected", "count": 1, "unmatched": []}\n'
+    '{"event": "start", "nodeid": "t.py::test_MVX_TST_3"}\n'
+    '{"event": "finish", "exitstatus": 2}\n'
+)
+
+
+@pytest.mark.usefixtures("suite")
+def test_a_cancelled_runs_counts_come_from_the_progress_file(tmp_path: Path) -> None:
+    mode = make_mode(tmp_path, {"test_names": ["MVX_TST-3"]})
+    run_dir = tmp_path / "run"
+    run_dir.mkdir()
+    (run_dir / "progress.jsonl").write_text(_PROGRESS_INTERRUPTED, encoding="utf-8")
+    (run_dir / "junit.xml").write_text(_JUNIT_EMPTY_CASE, encoding="utf-8")
+    assert mode.summary(2, cancelled=True)["counts"] == _ZERO
+    # Any other finished run still reads junit.
+    assert mode.summary(2, cancelled=False)["counts"] == {**_ZERO, "passed": 1}
+
+
+@pytest.mark.usefixtures("suite")
+def test_a_cancelled_run_keeps_the_tests_that_finished_before_the_cancel(
+    tmp_path: Path,
+) -> None:
+    mode = make_mode(tmp_path, {"test_names": ["MVX_TST-1", "MVX_TST-3"]})
+    run_dir = tmp_path / "run"
+    run_dir.mkdir()
+    (run_dir / "progress.jsonl").write_text(
+        '{"event": "collected", "count": 2, "unmatched": []}\n'
+        '{"event": "start", "nodeid": "t.py::test_MVX_TST_1"}\n'
+        '{"event": "report", "nodeid": "t.py::test_MVX_TST_1", "when": "call",'
+        ' "outcome": "failed"}\n'
+        '{"event": "start", "nodeid": "t.py::test_MVX_TST_3"}\n'
+        '{"event": "finish", "exitstatus": 2}\n',
+        encoding="utf-8",
+    )
+    (run_dir / "junit.xml").write_text(
+        '<testsuites><testsuite name="pytest" errors="0" failures="1" skipped="0"'
+        ' tests="1"><testcase name="test_MVX_TST_1"><failure/></testcase>'
+        '<testcase time="0.000" /></testsuite></testsuites>',
+        encoding="utf-8",
+    )
+    assert mode.summary(2, cancelled=True)["counts"] == {**_ZERO, "failed": 1}
+
+
 @pytest.mark.usefixtures("suite")
 def test_summary_at_the_end_comes_from_junit(tmp_path: Path) -> None:
     mode = make_mode(tmp_path, {"test_names": ["MVX_TST-1"]})
