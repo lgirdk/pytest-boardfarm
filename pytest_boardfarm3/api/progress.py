@@ -1,33 +1,62 @@
 """pytest plugin the boardfarm runner loads into a run to report progress.
 
 It appends one JSON object per line to the file named by
-``BOARDFARM_RUN_PROGRESS``. Without that variable it does nothing.
+``BOARDFARM_RUN_PROGRESS``. Without that variable it does nothing. If the file
+cannot be written it says so on stderr and goes quiet; the run carries on.
 """
 
 from __future__ import annotations
 
 import json
 import os
+import sys
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import Any
+
+import pytest
 
 from pytest_boardfarm3.lib.test_names import selects
-
-if TYPE_CHECKING:
-    import pytest
 
 # Same value as pytest_boardfarm3.api.mode.PROGRESS_ENV. Repeated on purpose:
 # this module is loaded inside the pytest run and must not import the agent's
 # side (boardfarm3.api).
 PROGRESS_ENV = "BOARDFARM_RUN_PROGRESS"
+_UNMATCHED = pytest.StashKey[list[str]]()
+# Paths that could not be written once: later events for them are dropped.
+_UNWRITABLE: set[str] = set()
 
 
 def _write(event: dict[str, Any]) -> None:
     path = os.environ.get(PROGRESS_ENV)
-    if not path:
+    if not path or path in _UNWRITABLE:
         return
-    with Path(path).open("a", encoding="utf-8") as handle:
-        handle.write(json.dumps(event) + "\n")
+    try:
+        with Path(path).open("a", encoding="utf-8") as handle:
+            handle.write(json.dumps(event) + "\n")
+    except OSError as exc:
+        # Progress is best-effort: a broken progress file must not abort the run.
+        _UNWRITABLE.add(path)
+        sys.stderr.write(f"boardfarm progress disabled: cannot write {path}: {exc}\n")
+
+
+@pytest.hookimpl(tryfirst=True)
+def pytest_collection_modifyitems(
+    config: pytest.Config, items: list[pytest.Item]
+) -> None:
+    """Record the requested names that match no collected test, before deselection.
+
+    :param config: pytest config
+    :type config: pytest.Config
+    :param items: the collected items, before any deselection
+    :type items: list[pytest.Item]
+    """
+    names = config.getoption("--test-names", default=None)
+    requested = names.split(" ") if names else []
+    config.stash[_UNMATCHED] = [
+        name
+        for name in requested
+        if not any(selects(item.name, name) for item in items)
+    ]
 
 
 def pytest_collection_finish(session: pytest.Session) -> None:
@@ -36,13 +65,7 @@ def pytest_collection_finish(session: pytest.Session) -> None:
     :param session: the pytest session
     :type session: pytest.Session
     """
-    names = session.config.getoption("--test-names", default=None)
-    requested = names.split(" ") if names else []
-    unmatched = [
-        name
-        for name in requested
-        if not any(selects(item.name, name) for item in session.items)
-    ]
+    unmatched = session.config.stash.get(_UNMATCHED, [])
     _write({"event": "collected", "count": len(session.items), "unmatched": unmatched})
 
 
