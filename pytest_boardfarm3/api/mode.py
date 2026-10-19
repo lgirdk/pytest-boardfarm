@@ -230,7 +230,9 @@ def _check_arg(arg: str, root: Path) -> None:
         msg = (
             f"run.args may not add test paths or node ids ({arg!r}):"
             " select tests with run.test_names or run.test_files, and"
-            " join an option to its value with '=', e.g. -m=voice"
+            " join an option to its value with '=', e.g. -m=voice;"
+            f" option paths are relative to {root.parent},"
+            f" e.g. --ignore={root.name}/stability"
         )
         raise ModeRequestError(msg)
 
