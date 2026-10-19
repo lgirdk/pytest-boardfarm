@@ -7,7 +7,7 @@ name = "pytest_boardfarm3"
 version = "2026.11.25a0"
 description = "Integrate boardfarm as a pytest plugin."
 readme = "README.md"
-requires-python = ">=3.13"
+requires-python = ">=3.11"
 license = "BSD-3-Clause-Clear"
 license-files = ["LICENSE"]
 authors = [
@@ -22,13 +22,15 @@ classifiers = [
     "Topic :: Software Development :: Testing",
     "Topic :: Software Development :: Testing :: Acceptance",
     "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
     "Programming Language :: Python :: 3.13",
     "Programming Language :: Python :: 3.14",
     "Typing :: Typed",
 ]
 
 dependencies = [
-    "boardfarm3>=1.1.0",
+    "boardfarm3>=1.0.1",
     "pytest",
     "pytest-html==4.*",
     "pytest-instafail",
@@ -78,7 +80,7 @@ warn_unreachable = true
 
 [tool.ruff]
 line-length = 88
-target-version = "py313"
+target-version = "py311"
 extend-exclude = [".venv", ".nox"]
 
 [tool.ruff.lint]
