@@ -107,6 +107,21 @@ def test_a_malformed_run_is_refused(
         make_mode(tmp_path, run).validate()
 
 
+@pytest.mark.usefixtures("suite")
+@pytest.mark.parametrize("run", [_NAMES, {"test_files": ["voice/test_call.py"]}])
+def test_a_bare_double_dash_in_run_args_is_refused(
+    tmp_path: Path, run: dict[str, Any]
+) -> None:
+    # It would turn every runner token after it into a path, and the run would
+    # end in a usage error.
+    with pytest.raises(ModeRequestError) as refused:
+        make_mode(tmp_path, {**run, "args": ["-m=voice", "--"]}).validate()
+    assert str(refused.value) == (
+        "run.args may not contain '--':"
+        " the runner ends the options before the selected tests"
+    )
+
+
 def test_a_symlink_out_of_the_suite_is_refused(tmp_path: Path, suite: Path) -> None:
     outside = tmp_path / "elsewhere.py"
     outside.write_text("def test_x():\n    pass\n", encoding="utf-8")
