@@ -38,6 +38,15 @@ _NAMES = {"test_names": ["MVX_TST-1"]}
                 "log_cli_level=INFO",
             ],
         },
+        {
+            "test_names": ["MVX_TST-1"],
+            "args": ["-k", "x" * 300],
+        },
+        {
+            "test_names": ["MVX_TST-1"],
+            "args": ["-W", "ignore::DeprecationWarning"],
+        },
+        {"test_names": ["MVX_TST-1"], "args": ["-kpassed"]},
     ],
 )
 def test_a_well_formed_run_is_accepted(tmp_path: Path, run: dict[str, Any]) -> None:
@@ -72,6 +81,20 @@ def test_a_well_formed_run_is_accepted(tmp_path: Path, run: dict[str, Any]) -> N
         ({**_NAMES, "args": ["--basetemp=/tmp/x"]}, "not allowed in run.args"),
         ({**_NAMES, "args": ["--log-file", "x.log"]}, "not allowed in run.args"),
         ({**_NAMES, "args": ["--ldap-credentials", "u;p"]}, "options.plugin_args"),
+        ({**_NAMES, "args": ["--loc-res-credentials=u;p"]}, "options.plugin_args"),
+        ({**_NAMES, "args": ["--board-type", "F3896LG"]}, "set by the runner"),
+        ({**_NAMES, "args": ["--board-labels=x"]}, "set by the runner"),
+        ({**_NAMES, "args": ["a\x00b"]}, "NUL byte"),
+        ({"test_names": ["MVX\x00-1"]}, "NUL byte"),
+        ({"test_files": ["voice/te\x00st.py"]}, "NUL byte"),
+        ({**_NAMES, "env": {"A\x00": "x"}}, "NUL byte"),
+        ({**_NAMES, "env": {"A": "x\x00"}}, "NUL byte"),
+        ({**_NAMES, "env": {"A": 1}}, "must map names to strings"),
+        (
+            {**_NAMES, "env": {"BOARDFARM_SESSION_ID": "x"}},
+            "may not set BOARDFARM_SESSION_ID",
+        ),
+        ({**_NAMES, "args": "-x"}, "must be a list of strings"),
         ({**_NAMES, "env": {"PYTEST_ADDOPTS": "-x"}}, "may not set PYTEST_ADDOPTS"),
         ({**_NAMES, "tests": ["x"]}, "unknown run fields: tests"),
     ],
@@ -91,6 +114,13 @@ def test_a_symlink_out_of_the_suite_is_refused(tmp_path: Path, suite: Path) -> N
         make_mode(tmp_path, {"test_files": ["voice/test_link.py"]}).validate()
 
 
+def test_a_symlink_loop_is_refused(tmp_path: Path, suite: Path) -> None:
+    loop = suite / "voice" / "test_loop.py"
+    loop.symlink_to(loop)
+    with pytest.raises(ModeRequestError, match=r"not a \.py file"):
+        make_mode(tmp_path, {"test_files": ["voice/test_loop.py"]}).validate()
+
+
 @pytest.mark.usefixtures("suite")
 @pytest.mark.parametrize("option", ["board_type", "board_labels"])
 def test_options_that_pick_another_board_are_refused(
@@ -107,6 +137,8 @@ def test_options_that_pick_another_board_are_refused(
         ({"save_console_logs": "logs"}, "set by the runner"),
         ({"plugin_args": {"no_such_flag": "x"}}, "not a boardfarm flag"),
         ({"plugin_args": {"loc_res_url": ["a", "b"]}}, "string, number or boolean"),
+        ({"plugin_args": ["x"]}, "must be an object"),
+        ({"plugin_args": {"skip_boot": "false"}}, "takes true or false"),
     ],
 )
 def test_runner_owned_unknown_and_malformed_options_are_refused(
