@@ -1,0 +1,111 @@
+"""The pytest command line a run gets."""
+
+from __future__ import annotations
+
+import json
+import shlex
+import sys
+from pathlib import Path
+
+import pytest
+
+pytest.importorskip("boardfarm3.api.modes")
+
+from _api_helpers import make_mode
+
+from pytest_boardfarm3.api.mode import ARGS_ENV, PROGRESS_ENV
+
+_NAMES = {"test_names": ["MVX_TST-1"]}
+
+
+def test_test_names_become_a_filter_over_the_suite(tmp_path: Path, suite: Path) -> None:
+    command = make_mode(tmp_path, {"test_names": ["MVX_TST-1", "MVX_TST-2"]}).command()
+    assert command.argv[:3] == [sys.executable, "-m", "pytest"]
+    assert command.argv[-3:] == ["--test-names", "MVX_TST-1 MVX_TST-2", str(suite)]
+    assert f"--rootdir={suite.parent}" in command.argv
+    assert command.cwd == suite.parent
+
+
+def test_test_files_are_passed_one_by_one(tmp_path: Path, suite: Path) -> None:
+    command = make_mode(tmp_path, {"test_files": ["voice/test_call.py"]}).command()
+    assert command.argv[-1] == str(suite / "voice" / "test_call.py")
+    assert "--test-names" not in command.argv
+
+
+@pytest.mark.usefixtures("suite")
+def test_the_runner_owns_reports_and_identity(tmp_path: Path) -> None:
+    run_dir = tmp_path / "run"
+    argv = make_mode(tmp_path, _NAMES).command().argv
+    assert argv[argv.index("--board-name") + 1] == "board-1"
+    for expected in (
+        f"--junitxml={run_dir / 'junit.xml'}",
+        f"--html={run_dir / 'report.html'}",
+        "--self-contained-html",
+        f"--save-console-logs={run_dir / 'console-logs'}",
+        "--capture=tee-sys",
+        "no:cacheprovider",
+        "pytest_boardfarm3.api.progress",
+    ):
+        assert expected in argv
+
+
+@pytest.mark.usefixtures("suite")
+def test_payload_files_are_written_privately(tmp_path: Path) -> None:
+    payload = {
+        "inventory": {"board-1": {"devices": []}},
+        "env": {"environment_def": {}},
+    }
+    argv = make_mode(tmp_path, _NAMES, payload=payload).command().argv
+    env_file = Path(argv[argv.index("--env-config") + 1])
+    inventory_file = Path(argv[argv.index("--inventory-config") + 1])
+    assert env_file.parent == tmp_path / "private"
+    assert json.loads(env_file.read_text(encoding="utf-8")) == payload["env"]
+    assert (
+        json.loads(inventory_file.read_text(encoding="utf-8")) == payload["inventory"]
+    )
+
+
+@pytest.mark.usefixtures("suite")
+def test_options_follow_the_lab_defaults_and_run_args_come_last(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv(ARGS_ENV, "--loc-res-url http://lab:8000")
+    argv = (
+        make_mode(
+            tmp_path,
+            {**_NAMES, "args": ["-m", "not wifi"]},
+            {
+                "skip_boot": True,
+                "legacy": False,
+                "plugin_args": {"loc_res_url": "http://other:8002"},
+            },
+        )
+        .command()
+        .argv
+    )
+    assert argv.index("http://lab:8000") < argv.index("http://other:8002")
+    assert argv.index("http://other:8002") < argv.index("not wifi")
+    assert "--skip-boot" in argv
+    assert "--legacy" not in argv
+
+
+@pytest.mark.usefixtures("suite")
+def test_secret_options_travel_in_pytest_addopts_only(tmp_path: Path) -> None:
+    command = make_mode(
+        tmp_path, _NAMES, {"plugin_args": {"ldap_credentials": "user;s3cret"}}
+    ).command()
+    assert "s3cret" not in " ".join(command.argv)
+    assert shlex.split(command.env["PYTEST_ADDOPTS"]) == [
+        "--ldap-credentials",
+        "user;s3cret",
+    ]
+    assert command.display[-2:] == ["--ldap-credentials", "***"]
+    assert "s3cret" not in " ".join(command.display)
+
+
+@pytest.mark.usefixtures("suite")
+def test_run_env_and_the_progress_file_reach_the_child(tmp_path: Path) -> None:
+    command = make_mode(tmp_path, {**_NAMES, "env": {"UIM_USR": "svc"}}).command()
+    assert command.env["UIM_USR"] == "svc"
+    assert command.env[PROGRESS_ENV] == str(tmp_path / "run" / "progress.jsonl")
+    assert "PYTEST_ADDOPTS" not in command.env
