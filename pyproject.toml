@@ -38,6 +38,7 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
+api = ["boardfarm3[api]"]
 dev = [
     "mypy>=1.13",
     "nox>=2024.10.9",
@@ -52,6 +53,9 @@ Source = "https://github.com/lgirdk/pytest-boardfarm"
 
 [project.entry-points."pytest11"]
 pytest_boardfarm = "pytest_boardfarm3.pytest_plugin"
+
+[project.entry-points."boardfarm_api"]
+pytest_api = "pytest_boardfarm3.api.plugin"
 
 [tool.uv.build-backend]
 module-name = "pytest_boardfarm3"
