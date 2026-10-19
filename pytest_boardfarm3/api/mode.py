@@ -2,10 +2,14 @@
 
 from __future__ import annotations
 
+import json
 import os
+import shlex
+import sys
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+from boardfarm3.api.errors import scrub
 from boardfarm3.api.modes import Command, ModeRequestError, SubprocessRun
 from boardfarm3.api.redact import is_secret_key
 
@@ -13,6 +17,9 @@ if TYPE_CHECKING:
     import argparse
 
 ROOT_ENV = "BOARDFARM_PYTEST_ROOT"
+ARGS_ENV = "BOARDFARM_PYTEST_ARGS"
+PROGRESS_ENV = "BOARDFARM_RUN_PROGRESS"
+PROGRESS_PLUGIN = "pytest_boardfarm3.api.progress"
 RUN_FIELDS = frozenset({"test_names", "test_files", "args", "env"})
 # --test-names is the runner's: in a test_files run it would deselect inside
 # the files, and run.test_names already says which names to run.
@@ -313,11 +320,72 @@ class PytestMode(SubprocessRun):
         return public, secret
 
     def command(self) -> Command:
-        """Replaced in Task 12.
+        """Build the pytest command: boardfarm's flags plus the tests to run.
 
-        :raises NotImplementedError: always, until Task 12
-        """  # noqa: D401  # placeholder, replaced in Task 12
-        raise NotImplementedError
+        Later arguments win: lab defaults, then the session's options, then
+        the runner's own report flags, then ``run.args``, then the selection.
+
+        :return: argv, environment, working directory and display form
+        :rtype: Command
+        """
+        root = suite_root()
+        context = self.context
+        run = context.run
+        run_dir = context.run_dir
+        env_file = context.private_dir / "env.json"
+        inventory_file = context.private_dir / "inventory.json"
+        # validate() made sure both are objects.
+        env_file.write_text(json.dumps(context.payload["env"]), encoding="utf-8")
+        inventory_file.write_text(
+            json.dumps(context.payload["inventory"]), encoding="utf-8"
+        )
+        public, secret = self.option_flags()
+        argv = [
+            sys.executable,
+            "-m",
+            "pytest",
+            f"--rootdir={root.parent}",
+            "-p",
+            "no:cacheprovider",
+            "-p",
+            PROGRESS_PLUGIN,
+            "--board-name",
+            context.board_name,
+            "--env-config",
+            str(env_file),
+            "--inventory-config",
+            str(inventory_file),
+            *shlex.split(os.environ.get(ARGS_ENV, "")),
+            *public,
+            f"--junitxml={run_dir / 'junit.xml'}",
+            f"--html={run_dir / 'report.html'}",
+            "--self-contained-html",
+            f"--save-console-logs={run_dir / 'console-logs'}",
+            "--capture=tee-sys",
+            *run.get("args", []),
+            *self._selection(root),
+        ]
+        env = {
+            **os.environ,
+            **run.get("env", {}),
+            PROGRESS_ENV: str(run_dir / "progress.jsonl"),
+        }
+        if secret:
+            # Never on argv: argv is visible in ps and recorded in status.
+            env["PYTEST_ADDOPTS"] = shlex.join(secret)
+        hidden = [arg if arg.startswith("--") else "***" for arg in secret]
+        return Command(
+            argv=argv,
+            env=env,
+            cwd=root.parent,
+            display=[scrub(arg) for arg in [*argv, *hidden]],
+        )
+
+    def _selection(self, root: Path) -> list[str]:
+        run = self.context.run
+        if run.get("test_names"):
+            return ["--test-names", " ".join(run["test_names"]), str(root)]
+        return [str(resolve_test_file(entry, root)) for entry in run["test_files"]]
 
     def summary(self, exit_code: int | None, *, cancelled: bool) -> dict[str, Any]:
         """Replaced in Task 13.
