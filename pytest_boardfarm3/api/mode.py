@@ -213,6 +213,13 @@ def _flag_problem(arg: str, source: str) -> str | None:
 
 def _check_arg(arg: str, root: Path) -> None:
     _refuse_nul(arg, f"run.args item {arg!r}")
+    if arg == "--":
+        # The runner's own tokens follow run.args, and it ends the options itself.
+        msg = (
+            "run.args may not contain '--':"
+            " the runner ends the options before the selected tests"
+        )
+        raise ModeRequestError(msg)
     problem = _flag_problem(arg, "run.args")
     if problem is not None:
         raise ModeRequestError(problem)
