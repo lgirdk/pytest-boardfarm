@@ -108,6 +108,24 @@ def test_a_malformed_run_is_refused(
 
 
 @pytest.mark.usefixtures("suite")
+@pytest.mark.parametrize("name", ["tests", "lab-suite"])
+def test_a_path_refusal_says_what_option_paths_are_relative_to(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, name: str
+) -> None:
+    # Option paths resolve against the child's cwd, so "--ignore=stability"
+    # would silently ignore nothing: it has to be "--ignore=<suite>/stability".
+    root = tmp_path / "srv" / name
+    (root / "voice").mkdir(parents=True)
+    monkeypatch.setenv(ROOT_ENV, str(root))
+    with pytest.raises(ModeRequestError, match="may not add test paths") as refused:
+        make_mode(tmp_path, {**_NAMES, "args": ["voice"]}).validate()
+    assert (
+        f"option paths are relative to {root.parent}, e.g. --ignore={name}/stability"
+        in str(refused.value)
+    )
+
+
+@pytest.mark.usefixtures("suite")
 @pytest.mark.parametrize("run", [_NAMES, {"test_files": ["voice/test_call.py"]}])
 def test_a_bare_double_dash_in_run_args_is_refused(
     tmp_path: Path, run: dict[str, Any]
