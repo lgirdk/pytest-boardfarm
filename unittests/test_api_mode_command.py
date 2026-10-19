@@ -113,6 +113,13 @@ def test_run_env_and_the_progress_file_reach_the_child(tmp_path: Path) -> None:
 
 
 @pytest.mark.usefixtures("suite")
+def test_the_child_output_is_unbuffered_whatever_run_env_says(tmp_path: Path) -> None:
+    run = {**_NAMES, "env": {"PYTHONUNBUFFERED": "0"}}
+    command = make_mode(tmp_path, run).command()
+    assert command.env["PYTHONUNBUFFERED"] == "1"
+
+
+@pytest.mark.usefixtures("suite")
 def test_lab_defaults_come_first_so_the_runner_flags_win(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
