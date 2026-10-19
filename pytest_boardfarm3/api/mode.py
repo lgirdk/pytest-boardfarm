@@ -30,6 +30,8 @@ RUNNER_FLAGS = frozenset(
         "--test-names",
     }
 )
+# --pyargs selects tests by package, --basetemp makes pytest delete its target, --log-file overwrites what it names, the run's own logs included.
+REFUSED_FLAGS = frozenset({"--pyargs", "--basetemp", "--log-file"})
 # board_type and board_labels would make lockable resources lock some other
 # board than the one control leased.
 RUNNER_OPTIONS = frozenset(
@@ -190,15 +192,26 @@ class PytestMode(SubprocessRun):
             if flag in RUNNER_FLAGS:
                 msg = f"{flag} is set by the runner"
                 raise ModeRequestError(msg)
-            if not arg.startswith("-") and any(
-                (base / arg).exists() for base in (root, root.parent)
+            if flag in REFUSED_FLAGS:
+                msg = f"{flag} is not allowed in run.args"
+                raise ModeRequestError(msg)
+            if arg.startswith("-") and is_secret_key(flag):
+                msg = (
+                    f"{flag} carries a credential: pass it in options.plugin_args,"
+                    " which never reaches argv"
+                )
+                raise ModeRequestError(msg)
+            if not arg.startswith("-") and (
+                "::" in arg
+                or any((base / arg).exists() for base in (root, root.parent))
             ):
                 # The suite has directories named like markers (voice, wifi),
-                # so "-m voice" is refused too; "-m=voice" works.
+                # so "-m voice" is refused too; "-m=voice" works. A node id
+                # adds tests just as a path does.
                 msg = (
-                    f"run.args may not add test paths ({arg!r} is a path in the"
-                    " suite): select tests with run.test_names or run.test_files,"
-                    " and join an option to its value with '=', e.g. -m=voice"
+                    f"run.args may not add test paths or node ids ({arg!r}):"
+                    " select tests with run.test_names or run.test_files, and"
+                    " join an option to its value with '=', e.g. -m=voice"
                 )
                 raise ModeRequestError(msg)
 

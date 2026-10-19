@@ -30,6 +30,14 @@ _NAMES = {"test_names": ["MVX_TST-1"]}
             "args": ["-m", "not wifi", "--ignore=data"],
             "env": {"UIM_USR": "svc"},
         },
+        {
+            "test_names": ["MVX_TST-1"],
+            "args": [
+                "--deselect=voice/test_call.py::test_call",
+                "-o",
+                "log_cli_level=INFO",
+            ],
+        },
     ],
 )
 def test_a_well_formed_run_is_accepted(tmp_path: Path, run: dict[str, Any]) -> None:
@@ -56,6 +64,14 @@ def test_a_well_formed_run_is_accepted(tmp_path: Path, run: dict[str, Any]) -> N
         ({**_NAMES, "args": ["--rootdir", "/"]}, "set by the runner"),
         ({**_NAMES, "args": ["--test-names", "MVX_TST-2"]}, "set by the runner"),
         ({**_NAMES, "args": ["voice"]}, "may not add test paths"),
+        (
+            {**_NAMES, "args": ["voice/test_call.py::test_call"]},
+            "may not add test paths",
+        ),
+        ({**_NAMES, "args": ["--pyargs", "tests"]}, "not allowed in run.args"),
+        ({**_NAMES, "args": ["--basetemp=/tmp/x"]}, "not allowed in run.args"),
+        ({**_NAMES, "args": ["--log-file", "x.log"]}, "not allowed in run.args"),
+        ({**_NAMES, "args": ["--ldap-credentials", "u;p"]}, "options.plugin_args"),
         ({**_NAMES, "env": {"PYTEST_ADDOPTS": "-x"}}, "may not set PYTEST_ADDOPTS"),
         ({**_NAMES, "tests": ["x"]}, "unknown run fields: tests"),
     ],
