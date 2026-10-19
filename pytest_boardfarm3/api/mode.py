@@ -515,5 +515,6 @@ class PytestMode(SubprocessRun):
             "selection": {
                 key: run[key] for key in ("test_names", "test_files") if key in run
             },
-            "env_keys": sorted(run.get("env", {})),
+            # Not "env_keys": the bundle's redaction masks any "key" field.
+            "env_names": sorted(run.get("env", {})),
         }
