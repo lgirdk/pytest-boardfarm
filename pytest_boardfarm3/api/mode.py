@@ -524,7 +524,8 @@ class PytestMode(SubprocessRun):
         run_dir = self.context.run_dir
         progress = read_progress(run_dir / PROGRESS_FILE)
         counts = progress.counts
-        if exit_code is not None:
+        # junit lists the test a cancel interrupted as an empty testcase: a pass.
+        if exit_code is not None and not cancelled:
             counts = junit_counts(run_dir / JUNIT_FILE) or counts
         run = self.context.run
         return {
