@@ -2,7 +2,7 @@
 
 import nox
 
-PYTHON_VERSIONS = ["3.13", "3.14"]
+PYTHON_VERSIONS = ["3.11", "3.13", "3.14"]
 
 nox.options.default_venv_backend = "uv"
 nox.options.error_on_external_run = True
