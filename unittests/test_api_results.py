@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from typing import TYPE_CHECKING
 
 import pytest
@@ -9,6 +10,7 @@ import pytest
 pytest.importorskip("boardfarm3.api.modes")
 
 from _api_helpers import make_mode
+from boardfarm3.api.redact import redact
 
 from pytest_boardfarm3.api.results import (
     Progress,
@@ -146,8 +148,18 @@ def test_summary_while_running_comes_from_progress(tmp_path: Path) -> None:
         "current_test": "t.py::test_MVX_TST_1",
         "unmatched": [],
         "selection": {"test_names": ["MVX_TST-1"]},
-        "env_keys": ["UIM_PWD"],
+        "env_names": ["UIM_PWD"],
     }
+
+
+@pytest.mark.usefixtures("suite")
+def test_the_names_of_the_runs_env_survive_the_bundles_redaction(
+    tmp_path: Path,
+) -> None:
+    # session.json is redacted, and redaction hides the value of any key whose
+    # name looks like a credential's, "key" included.
+    mode = make_mode(tmp_path, {"test_names": ["MVX_TST-1"], "env": {"UIM_PWD": "x"}})
+    assert "UIM_PWD" in json.dumps(redact(mode.summary(None, cancelled=False)))
 
 
 @pytest.mark.usefixtures("suite")
