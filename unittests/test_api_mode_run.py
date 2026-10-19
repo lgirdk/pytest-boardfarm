@@ -97,3 +97,36 @@ def test_cancelling_a_real_run_runs_fixture_teardown(
     assert any("teardown ran" in line for line in lines)
     # A cancel that lands only at shutdown would still pass after the 60 s sleep.
     assert status["ended_at"] - status["started_at"] < 30
+
+
+def test_a_real_run_loads_the_suites_pytest_ini(tmp_path: Path, suite: Path) -> None:
+    (suite / "pytest.ini").write_text(
+        "[pytest]\nmarkers = lab: a lab marker\n", encoding="utf-8"
+    )
+    (suite / "test_lab.py").write_text(
+        "import pytest\n\n\n@pytest.mark.lab\ndef test_MVX_TST_9():\n    pass\n",
+        encoding="utf-8",
+    )
+    lines: list[str] = []
+
+    async def scenario() -> dict[str, Any]:
+        mode = make_mode(
+            tmp_path,
+            {
+                "test_files": ["test_lab.py"],
+                "args": ["-p", "no:randomly", "--strict-markers"],
+            },
+            {"skip_boot": True},
+            _GHOST,
+            parser=boardfarm_argparser(get_plugin_manager()),
+            emit=lines.append,
+        )
+        mode.validate()
+        await mode.start()
+        await asyncio.wait_for(mode.wait(), 120)
+        return mode.status()
+
+    status = asyncio.run(scenario())
+    output = "\n".join(lines)
+    assert status["outcome"] == "passed", output
+    assert any("configfile: tests/pytest.ini" in line for line in lines), output

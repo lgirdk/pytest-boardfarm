@@ -19,6 +19,16 @@ from pytest_boardfarm3.api.mode import ARGS_ENV, PROGRESS_ENV
 _NAMES = {"test_names": ["MVX_TST-1"]}
 
 
+def _flag_value(argv: list[str], flag: str) -> str:
+    """Return the value of *flag* when it is one ``--flag=value`` token."""
+    prefix = f"{flag}="
+    for arg in argv:
+        if arg.startswith(prefix):
+            return arg[len(prefix) :]
+    msg = f"{flag} is not a one-token option in {argv}"
+    raise AssertionError(msg)
+
+
 def test_test_names_become_a_filter_over_the_suite(tmp_path: Path, suite: Path) -> None:
     command = make_mode(tmp_path, {"test_names": ["MVX_TST-1", "MVX_TST-2"]}).command()
     assert command.argv[:3] == [sys.executable, "-m", "pytest"]
@@ -37,7 +47,7 @@ def test_test_files_are_passed_one_by_one(tmp_path: Path, suite: Path) -> None:
 def test_the_runner_owns_reports_and_identity(tmp_path: Path) -> None:
     run_dir = tmp_path / "run"
     argv = make_mode(tmp_path, _NAMES).command().argv
-    assert argv[argv.index("--board-name") + 1] == "board-1"
+    assert "--board-name=board-1" in argv
     for expected in (
         f"--junitxml={run_dir / 'junit.xml'}",
         f"--html={run_dir / 'report.html'}",
@@ -51,14 +61,26 @@ def test_the_runner_owns_reports_and_identity(tmp_path: Path) -> None:
 
 
 @pytest.mark.usefixtures("suite")
+def test_the_runner_path_options_are_single_tokens(tmp_path: Path) -> None:
+    # pytest takes the common ancestor of the bare paths on its command line as
+    # the place to look for pytest.ini, so the private files must not be bare.
+    argv = make_mode(tmp_path, _NAMES).command().argv
+    private = tmp_path / "private"
+    assert f"--env-config={private / 'env.json'}" in argv
+    assert f"--inventory-config={private / 'inventory.json'}" in argv
+    for flag in ("--board-name", "--env-config", "--inventory-config"):
+        assert flag not in argv
+
+
+@pytest.mark.usefixtures("suite")
 def test_payload_files_are_written_privately(tmp_path: Path) -> None:
     payload = {
         "inventory": {"board-1": {"devices": []}},
         "env": {"environment_def": {}},
     }
     argv = make_mode(tmp_path, _NAMES, payload=payload).command().argv
-    env_file = Path(argv[argv.index("--env-config") + 1])
-    inventory_file = Path(argv[argv.index("--inventory-config") + 1])
+    env_file = Path(_flag_value(argv, "--env-config"))
+    inventory_file = Path(_flag_value(argv, "--inventory-config"))
     assert env_file.parent == tmp_path / "private"
     assert json.loads(env_file.read_text(encoding="utf-8")) == payload["env"]
     assert (
@@ -126,8 +148,7 @@ def test_lab_defaults_come_first_so_the_runner_flags_win(
     monkeypatch.setenv(ARGS_ENV, "--board-name other")
     argv = make_mode(tmp_path, _NAMES).command().argv
     assert argv[3:5] == ["--board-name", "other"]
-    boards = [argv[i + 1] for i, arg in enumerate(argv) if arg == "--board-name"]
-    assert boards == ["other", "board-1"]
+    assert argv.index("other") < argv.index("--board-name=board-1")
 
 
 @pytest.mark.usefixtures("suite")

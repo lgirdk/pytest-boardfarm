@@ -405,12 +405,11 @@ class PytestMode(SubprocessRun):
             "no:cacheprovider",
             "-p",
             PROGRESS_PLUGIN,
-            "--board-name",
-            context.board_name,
-            "--env-config",
-            str(env_file),
-            "--inventory-config",
-            str(inventory_file),
+            # One token each: pytest looks for pytest.ini from the common ancestor
+            # of the bare paths on its command line, and "/" would hide the suite's.
+            f"--board-name={context.board_name}",
+            f"--env-config={env_file}",
+            f"--inventory-config={inventory_file}",
             *public,
             f"--junitxml={run_dir / JUNIT_FILE}",
             f"--html={run_dir / 'report.html'}",
