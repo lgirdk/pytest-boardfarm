@@ -63,6 +63,7 @@ def test_a_well_formed_run_is_accepted(tmp_path: Path, run: dict[str, Any]) -> N
         ({**_NAMES, "test_files": ["voice/test_call.py"]}, "exactly one"),
         ({"test_names": []}, "non-empty list"),
         ({"test_names": ["MVX TST-1"]}, "whitespace"),
+        ({"test_names": ["-x"]}, "must not start with '-'"),
         ({"test_files": ["voice"]}, "not a .py file"),
         ({"test_files": ["voice/missing.py"]}, "not a .py file"),
         ({"test_files": ["voice/*.py"]}, "plain path"),

@@ -12,6 +12,7 @@ import pytest
 pytest.importorskip("boardfarm3.api.modes")
 
 from _api_helpers import boardfarm_flags, make_mode
+from boardfarm3.api.modes import ModeRequestError
 
 from pytest_boardfarm3.api.mode import ARGS_ENV, PROGRESS_ENV
 
@@ -144,3 +145,46 @@ def test_a_public_value_that_starts_with_a_dash_stays_one_token(
     flags = [arg for arg in argv if arg.startswith("--loc-res-url")]
     assert flags == ["--loc-res-url=-x"]
     assert boardfarm_flags().parse_args(flags).loc_res_url == "-x"
+
+
+def test_test_files_follow_a_double_dash_after_run_args(
+    tmp_path: Path, suite: Path
+) -> None:
+    run = {"test_files": ["voice/test_call.py"], "args": ["--deselect"]}
+    argv = make_mode(tmp_path, run).command().argv
+    assert argv[-3:] == ["--deselect", "--", str(suite / "voice" / "test_call.py")]
+
+
+@pytest.mark.usefixtures("suite")
+def test_the_child_inherits_no_pytest_options_from_the_agent(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("PYTEST_ADDOPTS", "--board-type F3896LG")
+    monkeypatch.setenv("PYTEST_PLUGINS", "rogue_plugin")
+    command = make_mode(tmp_path, _NAMES).command()
+    assert "PYTEST_ADDOPTS" not in command.env
+    assert "PYTEST_PLUGINS" not in command.env
+
+
+@pytest.mark.usefixtures("suite")
+def test_with_a_secret_pytest_addopts_is_only_the_secret(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("PYTEST_ADDOPTS", "--board-type F3896LG")
+    monkeypatch.setenv("PYTEST_PLUGINS", "rogue_plugin")
+    command = make_mode(
+        tmp_path, _NAMES, {"plugin_args": {"ldap_credentials": "user;s3cret"}}
+    ).command()
+    assert shlex.split(command.env["PYTEST_ADDOPTS"]) == [
+        "--ldap-credentials=user;s3cret"
+    ]
+    assert "PYTEST_PLUGINS" not in command.env
+
+
+@pytest.mark.usefixtures("suite")
+def test_a_malformed_lab_default_is_a_mode_error(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv(ARGS_ENV, '--loc-res-url "http://lab')
+    with pytest.raises(ModeRequestError, match="not valid shell-style text"):
+        make_mode(tmp_path, _NAMES).command()
