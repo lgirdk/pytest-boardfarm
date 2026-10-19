@@ -54,7 +54,7 @@ class Progress:
 
 
 def read_progress(path: Path) -> Progress:
-    """Read the progress file, ignoring a half-written last line.
+    """Read the progress file, skipping any line it cannot use.
 
     :param path: the run's ``progress.jsonl``
     :type path: Path
@@ -71,10 +71,13 @@ def read_progress(path: Path) -> Progress:
             event = json.loads(line)
         except ValueError:
             continue
+        if not isinstance(event, dict):
+            continue
         kind = event.get("event")
         if kind == "collected":
             progress.collected = event.get("count")
-            progress.unmatched = list(event.get("unmatched", []))
+            unmatched = event.get("unmatched")
+            progress.unmatched = unmatched if isinstance(unmatched, list) else []
         elif kind == "start":
             progress.current_test = event.get("nodeid")
         elif kind == "report":
@@ -95,7 +98,13 @@ def _count(counts: dict[str, int], event: dict[str, object]) -> None:
 
 
 def junit_counts(path: Path) -> dict[str, int] | None:
-    """Return the counts from a junit report.
+    """Return the counts from a junit report, one per test case.
+
+    A test case with a failure, error or skipped child counts under that
+    outcome; any other test case counts as passed. pytest 8.4 and 9.1 write a
+    teardown error as a second test case, so a test that fails and then errors
+    in teardown counts once as failed and once as error, as the progress file
+    does.
 
     :param path: the run's ``junit.xml``
     :type path: Path
@@ -107,15 +116,14 @@ def junit_counts(path: Path) -> dict[str, int] | None:
         root = ET.parse(path).getroot()  # noqa: S314
     except (OSError, ET.ParseError):
         return None
-    suites = [root] if root.tag == "testsuite" else list(root.iter("testsuite"))
-    total = {"tests": 0, "failures": 0, "errors": 0, "skipped": 0}
-    for suite in suites:
-        for key in total:
-            total[key] += int(suite.get(key, 0))
-    passed = total["tests"] - total["failures"] - total["errors"] - total["skipped"]
-    return {
-        "passed": passed,
-        "failed": total["failures"],
-        "error": total["errors"],
-        "skipped": total["skipped"],
-    }
+    counts = _zero_counts()
+    for case in root.iter("testcase"):
+        if case.find("failure") is not None:
+            counts["failed"] += 1
+        elif case.find("error") is not None:
+            counts["error"] += 1
+        elif case.find("skipped") is not None:
+            counts["skipped"] += 1
+        else:
+            counts["passed"] += 1
+    return counts

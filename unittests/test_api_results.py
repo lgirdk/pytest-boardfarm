@@ -81,11 +81,29 @@ def test_a_missing_progress_file_is_empty(tmp_path: Path) -> None:
     assert read_progress(tmp_path / "absent.jsonl") == Progress()
 
 
+def test_lines_that_are_not_usable_events_are_skipped(tmp_path: Path) -> None:
+    path = tmp_path / "progress.jsonl"
+    path.write_text(
+        'null\n[1]\n{"event": "collected", "count": 1, "unmatched": null}\n',
+        encoding="utf-8",
+    )
+    assert read_progress(path) == Progress(collected=1, unmatched=[])
+
+
 def test_junit_counts_are_read_from_the_report(tmp_path: Path) -> None:
     path = tmp_path / "junit.xml"
     path.write_text(
         '<testsuites><testsuite name="pytest" errors="1" failures="2"'
-        ' skipped="3" tests="10"/></testsuites>',
+        ' skipped="3" tests="10">'
+        '<testcase name="a"/><testcase name="b"/>'
+        '<testcase name="c"/><testcase name="d"/>'
+        '<testcase name="e"><failure/></testcase>'
+        '<testcase name="f"><failure/></testcase>'
+        '<testcase name="g"><error/></testcase>'
+        '<testcase name="h"><skipped/></testcase>'
+        '<testcase name="i"><skipped/></testcase>'
+        '<testcase name="j"><skipped/></testcase>'
+        "</testsuite></testsuites>",
         encoding="utf-8",
     )
     assert junit_counts(path) == {"passed": 4, "failed": 2, "error": 1, "skipped": 3}
@@ -96,6 +114,20 @@ def test_an_unreadable_junit_report_gives_no_counts(tmp_path: Path) -> None:
     broken = tmp_path / "broken.xml"
     broken.write_text("<testsuites", encoding="utf-8")
     assert junit_counts(broken) is None
+
+
+def test_a_failure_with_a_teardown_error_is_not_a_pass(tmp_path: Path) -> None:
+    # pytest 8.4 writes one test name as two testcase elements, one per outcome.
+    path = tmp_path / "junit.xml"
+    path.write_text(
+        '<testsuites><testsuite name="pytest" errors="1" failures="1" skipped="0"'
+        ' tests="1">'
+        '<testcase name="test_MVX_TST_1"><failure/></testcase>'
+        '<testcase name="test_MVX_TST_1"><error/></testcase>'
+        "</testsuite></testsuites>",
+        encoding="utf-8",
+    )
+    assert junit_counts(path) == {"passed": 0, "failed": 1, "error": 1, "skipped": 0}
 
 
 @pytest.mark.usefixtures("suite")
@@ -127,7 +159,9 @@ def test_summary_at_the_end_comes_from_junit(tmp_path: Path) -> None:
         '{"event": "start", "nodeid": "t.py::test_MVX_TST_1"}\n', encoding="utf-8"
     )
     (run_dir / "junit.xml").write_text(
-        '<testsuite name="pytest" errors="0" failures="1" skipped="0" tests="1"/>',
+        '<testsuite name="pytest" errors="0" failures="1" skipped="0" tests="1">'
+        '<testcase name="test_MVX_TST_1"><failure/></testcase>'
+        "</testsuite>",
         encoding="utf-8",
     )
     summary = mode.summary(1, cancelled=False)

@@ -22,6 +22,8 @@ ROOT_ENV = "BOARDFARM_PYTEST_ROOT"
 ARGS_ENV = "BOARDFARM_PYTEST_ARGS"
 PROGRESS_ENV = "BOARDFARM_RUN_PROGRESS"
 PROGRESS_PLUGIN = "pytest_boardfarm3.api.progress"
+PROGRESS_FILE = "progress.jsonl"
+JUNIT_FILE = "junit.xml"
 RUN_FIELDS = frozenset({"test_names", "test_files", "args", "env"})
 # --test-names is the runner's: in a test_files run it would deselect inside
 # the files, and run.test_names already says which names to run.
@@ -410,7 +412,7 @@ class PytestMode(SubprocessRun):
             "--inventory-config",
             str(inventory_file),
             *public,
-            f"--junitxml={run_dir / 'junit.xml'}",
+            f"--junitxml={run_dir / JUNIT_FILE}",
             f"--html={run_dir / 'report.html'}",
             "--self-contained-html",
             f"--save-console-logs={run_dir / 'console-logs'}",
@@ -421,7 +423,7 @@ class PytestMode(SubprocessRun):
         env = {
             **os.environ,
             **run.get("env", {}),
-            PROGRESS_ENV: str(run_dir / "progress.jsonl"),
+            PROGRESS_ENV: str(run_dir / PROGRESS_FILE),
         }
         # The child's pytest options are the runner's alone: whatever the agent
         # inherited is dropped, so PYTEST_ADDOPTS is only ever the secrets below.
@@ -461,10 +463,10 @@ class PytestMode(SubprocessRun):
         :rtype: dict[str, Any]
         """
         run_dir = self.context.run_dir
-        progress = read_progress(run_dir / "progress.jsonl")
+        progress = read_progress(run_dir / PROGRESS_FILE)
         counts = progress.counts
         if exit_code is not None:
-            counts = junit_counts(run_dir / "junit.xml") or counts
+            counts = junit_counts(run_dir / JUNIT_FILE) or counts
         run = self.context.run
         return {
             "outcome": outcome(exit_code, cancelled=cancelled),
