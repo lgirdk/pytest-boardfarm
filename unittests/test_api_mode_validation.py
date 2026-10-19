@@ -11,7 +11,7 @@ pytest.importorskip("boardfarm3.api.modes")
 from _api_helpers import make_mode
 from boardfarm3.api.modes import ModeRequestError
 
-from pytest_boardfarm3.api.mode import ROOT_ENV
+from pytest_boardfarm3.api.mode import ARGS_ENV, ROOT_ENV
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -170,3 +170,30 @@ def test_an_agent_without_a_suite_refuses_every_run(
     monkeypatch.delenv(ROOT_ENV, raising=False)
     with pytest.raises(ModeRequestError, match="no test suite"):
         make_mode(tmp_path, _NAMES).validate()
+
+
+@pytest.mark.usefixtures("suite")
+@pytest.mark.parametrize(
+    ("lab_defaults", "message"),
+    [
+        ("--board-name other", "set by the runner"),
+        ("--board-labels x", "set by the runner"),
+        ("--ldap-credentials u;p", "carries a credential"),
+        ("--pyargs tests", "not allowed in lab defaults"),
+        ('--loc-res-url "http://lab', "not valid shell-style text"),
+    ],
+)
+def test_a_lab_default_the_runner_owns_is_refused(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, lab_defaults: str, message: str
+) -> None:
+    monkeypatch.setenv(ARGS_ENV, lab_defaults)
+    with pytest.raises(ModeRequestError, match=f"{ARGS_ENV}: .*{message}"):
+        make_mode(tmp_path, _NAMES).validate()
+
+
+@pytest.mark.usefixtures("suite")
+def test_a_lab_default_url_is_accepted(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv(ARGS_ENV, "--loc-res-url http://lab:8000")
+    make_mode(tmp_path, _NAMES).validate()
