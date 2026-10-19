@@ -92,6 +92,30 @@ def test_lines_that_are_not_usable_events_are_skipped(tmp_path: Path) -> None:
     assert read_progress(path) == Progress(collected=1, unmatched=[])
 
 
+_PASSED = b'{"event": "report", "nodeid": "a", "when": "call", "outcome": "passed"}\n'
+_FAILED = b'{"event": "report", "nodeid": "b", "when": "call", "outcome": "failed"}\n'
+
+
+@pytest.mark.parametrize(
+    "unusable",
+    [
+        # Not UTF-8: a crashed child can leave anything in the file.
+        b"\xff\xfe\x80\xc3(\n",
+        # Nested deeper than the JSON parser can recurse.
+        b"[" * 100_000 + b"\n",
+        b"{" + b'"a":{' * 100_000 + b"\n",
+    ],
+    ids=["invalid-utf8", "deeply-nested-list", "deeply-nested-object"],
+)
+def test_a_line_the_parser_cannot_survive_is_skipped(
+    tmp_path: Path, unusable: bytes
+) -> None:
+    # An exception here would fail /health, /session and /run for the whole run.
+    path = tmp_path / "progress.jsonl"
+    path.write_bytes(_PASSED + unusable + _FAILED)
+    assert read_progress(path).counts == {**_ZERO, "passed": 1, "failed": 1}
+
+
 def test_junit_counts_are_read_from_the_report(tmp_path: Path) -> None:
     path = tmp_path / "junit.xml"
     path.write_text(

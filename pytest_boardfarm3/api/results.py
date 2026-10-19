@@ -56,6 +56,10 @@ class Progress:
 def read_progress(path: Path) -> Progress:
     """Read the progress file, skipping any line it cannot use.
 
+    A line that is not valid UTF-8 or JSON, or is nested too deeply to parse,
+    is skipped: this feeds ``/health``, ``/session`` and ``/run``, which must
+    keep answering whatever the file holds.
+
     :param path: the run's ``progress.jsonl``
     :type path: Path
     :return: progress so far; empty when the file does not exist yet
@@ -63,13 +67,13 @@ def read_progress(path: Path) -> Progress:
     """
     progress = Progress()
     try:
-        lines = path.read_text(encoding="utf-8").splitlines()
+        lines = path.read_text(encoding="utf-8", errors="replace").splitlines()
     except OSError:
         return progress
     for line in lines:
         try:
             event = json.loads(line)
-        except ValueError:
+        except (ValueError, RecursionError):
             continue
         if not isinstance(event, dict):
             continue
