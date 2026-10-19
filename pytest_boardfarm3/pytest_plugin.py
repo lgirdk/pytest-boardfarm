@@ -8,6 +8,7 @@ from pytest import Config  # noqa: PT013
 
 from pytest_boardfarm3 import boardfarm_fixtures
 from pytest_boardfarm3.boardfarm_plugin import BOARDFARM_PLUGIN_NAME, BoardfarmPlugin
+from pytest_boardfarm3.lib.test_names import selects
 
 sys.setrecursionlimit(3000)
 
@@ -61,15 +62,8 @@ def pytest_collection_modifyitems(config: Config, items: list[Item]) -> None:
 
     test_list = test_names.split(" ")
     for item in items:
-        for test in test_list:
-            test_name = f"test_{test.replace('-', '_')}"
-            if (
-                test_name == item.name
-                or f"{test_name}[" in item.name
-                or f"{test}-" in item.name
-            ):
-                selected_tests.append(item)
-                break
+        if any(selects(item.name, test) for test in test_list):
+            selected_tests.append(item)
         else:
             deselected_tests.append(item)
     items[:] = selected_tests
