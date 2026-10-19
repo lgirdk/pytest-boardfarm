@@ -19,5 +19,6 @@ def suite(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     (root / "data" / "notes.txt").write_text("not a test\n", encoding="utf-8")
     monkeypatch.setenv("BOARDFARM_PYTEST_ROOT", str(root))
     monkeypatch.delenv("BOARDFARM_PYTEST_ARGS", raising=False)
+    monkeypatch.delenv("BOARDFARM_PYTEST_RESULTS", raising=False)
     monkeypatch.delenv("PYTEST_ADDOPTS", raising=False)
     return root

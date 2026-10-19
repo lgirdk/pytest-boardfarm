@@ -14,7 +14,7 @@ pytest.importorskip("boardfarm3.api.modes")
 from _api_helpers import boardfarm_flags, make_mode
 from boardfarm3.api.modes import ModeRequestError
 
-from pytest_boardfarm3.api.mode import ARGS_ENV, PROGRESS_ENV
+from pytest_boardfarm3.api.mode import ARGS_ENV, PROGRESS_ENV, RESULTS_ENV
 
 _NAMES = {"test_names": ["MVX_TST-1"]}
 
@@ -216,3 +216,110 @@ def test_a_malformed_lab_default_is_a_mode_error(
     monkeypatch.setenv(ARGS_ENV, '--loc-res-url "http://lab')
     with pytest.raises(ModeRequestError, match="not valid shell-style text"):
         make_mode(tmp_path, _NAMES).command()
+
+
+def test_the_suites_results_dir_is_linked_to_the_runs_artifacts(
+    tmp_path: Path, suite: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    link = suite.parent / "results"
+    monkeypatch.setenv(RESULTS_ENV, str(link))
+    make_mode(tmp_path, _NAMES).command()
+    assert (tmp_path / "run" / "results").is_dir()
+    assert link.readlink() == tmp_path / "run" / "results"
+
+
+def test_a_relative_results_path_is_relative_to_the_suites_parent(
+    tmp_path: Path, suite: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Neither the agent's own cwd nor the suite: the child's cwd is the parent.
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv(RESULTS_ENV, "results")
+    make_mode(tmp_path, _NAMES).command()
+    assert (suite.parent / "results").readlink() == tmp_path / "run" / "results"
+    assert not (tmp_path / "results").exists()
+
+
+@pytest.mark.parametrize("earlier_run_kept", [True, False])
+def test_a_stale_results_link_is_pointed_at_this_run(
+    tmp_path: Path,
+    suite: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    earlier_run_kept: bool,
+) -> None:
+    link = suite.parent / "results"
+    earlier = tmp_path / "earlier-run" / "results"
+    if earlier_run_kept:
+        earlier.mkdir(parents=True)
+        (earlier / "kept.txt").write_text("evidence\n", encoding="utf-8")
+    link.symlink_to(earlier)
+    monkeypatch.setenv(RESULTS_ENV, str(link))
+    make_mode(tmp_path, _NAMES).command()
+    assert link.readlink() == tmp_path / "run" / "results"
+    # Only the link is replaced; what it pointed at is never touched.
+    assert (earlier / "kept.txt").is_file() is earlier_run_kept
+
+
+@pytest.mark.parametrize("kind", ["directory", "file"])
+def test_a_real_results_path_is_left_alone_and_said_so(
+    tmp_path: Path, suite: Path, monkeypatch: pytest.MonkeyPatch, kind: str
+) -> None:
+    real = suite.parent / "results"
+    kept = real / "kept.txt" if kind == "directory" else real
+    if kind == "directory":
+        real.mkdir()
+    kept.write_text("evidence\n", encoding="utf-8")
+    monkeypatch.setenv(RESULTS_ENV, str(real))
+    lines: list[str] = []
+    make_mode(tmp_path, _NAMES, emit=lines.append).command()
+    assert not real.is_symlink()
+    assert kept.read_text(encoding="utf-8") == "evidence\n"
+    assert lines == [
+        f"{RESULTS_ENV}: {real} exists and is not a link; this run's results stay there"
+    ]
+
+
+@pytest.mark.parametrize("value", [None, "", "  "])
+def test_without_a_results_path_nothing_is_linked(
+    tmp_path: Path, suite: Path, monkeypatch: pytest.MonkeyPatch, value: str | None
+) -> None:
+    if value is None:
+        monkeypatch.delenv(RESULTS_ENV, raising=False)
+    else:
+        monkeypatch.setenv(RESULTS_ENV, value)
+    lines: list[str] = []
+    make_mode(tmp_path, _NAMES, emit=lines.append).command()
+    assert not (tmp_path / "run").exists()
+    assert [path.name for path in suite.parent.iterdir()] == ["tests"]
+    assert lines == []
+
+
+@pytest.mark.parametrize(
+    ("in_the_way", "error"),
+    [
+        # The link's parent does not exist.
+        ("missing-parent", "No such file or directory"),
+        # The run's directory is a file, so run/results cannot be made.
+        ("run-dir-is-a-file", "Not a directory"),
+    ],
+)
+def test_a_results_link_that_cannot_be_made_is_reported_and_the_run_goes_on(
+    tmp_path: Path,
+    suite: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    in_the_way: str,
+    error: str,
+) -> None:
+    link = suite.parent / "results"
+    if in_the_way == "missing-parent":
+        link = tmp_path / "missing" / "results"
+    else:
+        (tmp_path / "run").write_text("in the way\n", encoding="utf-8")
+    monkeypatch.setenv(RESULTS_ENV, str(link))
+    lines: list[str] = []
+    command = make_mode(tmp_path, _NAMES, emit=lines.append).command()
+    assert command.argv[:3] == [sys.executable, "-m", "pytest"]
+    assert len(lines) == 1
+    assert lines[0].startswith(
+        f"{RESULTS_ENV}: could not link {link} to {tmp_path / 'run' / 'results'}: "
+    )
+    assert error in lines[0]
