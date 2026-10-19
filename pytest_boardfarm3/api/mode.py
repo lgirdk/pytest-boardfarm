@@ -243,13 +243,22 @@ def _lab_defaults() -> list[str]:
 
 
 def _check_lab_defaults(tokens: list[str]) -> None:
-    """Refuse lab defaults that would take the board or put a credential on argv.
+    """Refuse lab defaults that are not options, take the board or carry a credential.
+
+    Every default must be one ``--flag=value`` token: a bare value that names
+    an existing path would pull pytest's ini search above the suite.
 
     :param tokens: the lab defaults, as ``_lab_defaults()`` returns them
     :type tokens: list[str]
     :raises ModeRequestError: naming the first refused token
     """
     for token in tokens:
+        if not token.startswith("-"):
+            msg = (
+                f"{ARGS_ENV}: {token!r} is not an option:"
+                " write each lab default as --flag=value"
+            )
+            raise ModeRequestError(msg)
         problem = _flag_problem(token, "lab defaults")
         if problem is not None:
             msg = f"{ARGS_ENV}: {problem}"
@@ -484,7 +493,9 @@ class PytestMode(SubprocessRun):
     def _selection(self, root: Path) -> list[str]:
         run = self.context.run
         if run.get("test_names"):
-            return ["--test-names", " ".join(run["test_names"]), str(root)]
+            # One token, like the runner's other options: a bare name that
+            # matches a path would pull pytest's ini search away from the suite.
+            return [f"--test-names={' '.join(run['test_names'])}", str(root)]
         # "--" ends the options. A valued option left dangling in run.args then
         # fails the run; it cannot take a file as its value and silently drop
         # the selection.
