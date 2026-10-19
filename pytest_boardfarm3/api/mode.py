@@ -424,6 +424,8 @@ class PytestMode(SubprocessRun):
             **os.environ,
             **run.get("env", {}),
             PROGRESS_ENV: str(run_dir / PROGRESS_FILE),
+            # The child's stdout is a pipe, and without it the console stream lags until the run ends.
+            "PYTHONUNBUFFERED": "1",
         }
         # The child's pytest options are the runner's alone: whatever the agent
         # inherited is dropped, so PYTEST_ADDOPTS is only ever the secrets below.
