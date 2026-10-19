@@ -18,6 +18,8 @@ from _api_helpers import make_mode
 from boardfarm3.api.modes import boardfarm_argparser
 from boardfarm3.main import get_plugin_manager
 
+from pytest_boardfarm3.api.mode import RESULTS_ENV
+
 if TYPE_CHECKING:
     from collections.abc import Callable
     from pathlib import Path
@@ -26,9 +28,14 @@ if TYPE_CHECKING:
 
 # The shape the control integration tests use: parses, and needs no device.
 _GHOST = {"inventory": {"board-1": {"devices": []}}, "env": {"environment_def": {}}}
+# test_MVX_TST_1 saves evidence the way the lab code does: in ./results, relative
+# to the child's cwd.
 _TESTS = (
-    "import time\n\nimport pytest\n\n\n"
-    "def test_MVX_TST_1():\n    pass\n\n\n"
+    "import os\nimport time\n\nimport pytest\n\n\n"
+    "def test_MVX_TST_1():\n"
+    "    os.makedirs('results', exist_ok=True)\n"
+    "    with open('results/evidence.txt', 'w', encoding='utf-8') as evidence:\n"
+    "        evidence.write('shot\\n')\n\n\n"
     "@pytest.fixture\ndef noisy():\n    yield\n    print('teardown ran', flush=True)\n\n\n"
     "def test_MVX_TST_3(noisy):\n    print('sleeping', flush=True)\n    time.sleep(60)\n"
 )
@@ -55,7 +62,10 @@ def _mode(tmp_path: Path, suite: Path, name: str, lines: list[str]) -> PytestMod
     )
 
 
-def test_a_real_run_passes_and_writes_its_reports(tmp_path: Path, suite: Path) -> None:
+def test_a_real_run_passes_and_writes_its_reports(
+    tmp_path: Path, suite: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv(RESULTS_ENV, str(suite.parent / "results"))
     lines: list[str] = []
 
     async def scenario() -> dict[str, Any]:
@@ -76,6 +86,9 @@ def test_a_real_run_passes_and_writes_its_reports(tmp_path: Path, suite: Path) -
         "progress.jsonl",
     ):
         assert (tmp_path / "run" / name).is_file(), name
+    # What the suite saved in its ./results reached the run's artifacts.
+    evidence = tmp_path / "run" / "results" / "evidence.txt"
+    assert evidence.read_text(encoding="utf-8") == "shot\n", "\n".join(lines[-40:])
 
 
 def test_cancelling_a_real_run_runs_fixture_teardown(

@@ -20,6 +20,7 @@ if TYPE_CHECKING:
 
 ROOT_ENV = "BOARDFARM_PYTEST_ROOT"
 ARGS_ENV = "BOARDFARM_PYTEST_ARGS"
+RESULTS_ENV = "BOARDFARM_PYTEST_RESULTS"
 PROGRESS_ENV = "BOARDFARM_RUN_PROGRESS"
 PROGRESS_PLUGIN = "pytest_boardfarm3.api.progress"
 PROGRESS_FILE = "progress.jsonl"
@@ -372,6 +373,42 @@ class PytestMode(SubprocessRun):
             )
         return public, secret
 
+    def _link_results(self, root: Path) -> None:
+        """Link the suite's ``./results`` to this run's ``results`` directory.
+
+        The suite writes screenshots, packet captures and logs to ``./results``,
+        relative to its working directory, and nothing there reaches the run's
+        artifacts. ``BOARDFARM_PYTEST_RESULTS`` names that path; it becomes a
+        link to ``<run dir>/results``, which the run's artifacts and the
+        teardown bundle carry. A stale link from an earlier run is replaced, a
+        real directory or file is left alone. Best-effort: a failure is
+        reported on the console stream and never fails the run.
+
+        :param root: the suite root; its parent is the child's working directory
+        :type root: Path
+        """
+        value = os.environ.get(RESULTS_ENV, "").strip()
+        if not value:
+            return
+        # A relative value is relative to the child's working directory.
+        path = root.parent / value
+        target = self.context.run_dir / "results"
+        try:
+            target.mkdir(parents=True, exist_ok=True)
+            if path.is_symlink():
+                path.unlink()
+            elif path.exists():
+                self.context.emit(
+                    f"{RESULTS_ENV}: {path} exists and is not a link;"
+                    " this run's results stay there"
+                )
+                return
+            path.symlink_to(target)
+        except OSError as exc:
+            self.context.emit(
+                f"{RESULTS_ENV}: could not link {path} to {target}: {exc}"
+            )
+
     def command(self) -> Command:
         """Build the pytest command: boardfarm's flags plus the tests to run.
 
@@ -393,6 +430,7 @@ class PytestMode(SubprocessRun):
         inventory_file.write_text(
             json.dumps(context.payload["inventory"]), encoding="utf-8"
         )
+        self._link_results(root)
         public, secret = self.option_flags()
         argv = [
             sys.executable,
