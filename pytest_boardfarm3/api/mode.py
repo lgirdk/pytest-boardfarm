@@ -223,18 +223,27 @@ def _check_arg(arg: str, root: Path) -> None:
         raise ModeRequestError(msg)
 
 
-def _check_lab_defaults(text: str) -> None:
-    """Refuse lab defaults that would take the board or put a credential on argv.
+def _lab_defaults() -> list[str]:
+    """Return the lab defaults from ``BOARDFARM_PYTEST_ARGS`` as argv tokens.
 
-    :param text: the value of ``BOARDFARM_PYTEST_ARGS``
-    :type text: str
-    :raises ModeRequestError: naming the first refused token
+    :return: the tokens; empty when the variable is unset
+    :rtype: list[str]
+    :raises ModeRequestError: when the value is not valid shell-style text
     """
     try:
-        tokens = shlex.split(text)
+        return shlex.split(os.environ.get(ARGS_ENV, ""))
     except ValueError as exc:
         msg = f"{ARGS_ENV}: not valid shell-style text ({exc})"
         raise ModeRequestError(msg) from None
+
+
+def _check_lab_defaults(tokens: list[str]) -> None:
+    """Refuse lab defaults that would take the board or put a credential on argv.
+
+    :param tokens: the lab defaults, as ``_lab_defaults()`` returns them
+    :type tokens: list[str]
+    :raises ModeRequestError: naming the first refused token
+    """
     for token in tokens:
         problem = _flag_problem(token, "lab defaults")
         if problem is not None:
@@ -270,12 +279,15 @@ class PytestMode(SubprocessRun):
                     msg = f"test name {name!r} contains whitespace"
                     raise ModeRequestError(msg)
                 _refuse_nul(name, f"test name {name!r}")
+                if name.startswith("-"):
+                    msg = f"test name {name!r} must not start with '-'"
+                    raise ModeRequestError(msg)
         else:
             for entry in _strings(files, "test_files"):
                 resolve_test_file(entry, root)
         self._check_args(run.get("args", []), root)
         self._check_env(run.get("env", {}))
-        _check_lab_defaults(os.environ.get(ARGS_ENV, ""))
+        _check_lab_defaults(_lab_defaults())
         self.option_flags()
 
     def _check_payload(self) -> None:
@@ -383,7 +395,7 @@ class PytestMode(SubprocessRun):
             "-m",
             "pytest",
             # Lab defaults first: every flag after them wins over them.
-            *shlex.split(os.environ.get(ARGS_ENV, "")),
+            *_lab_defaults(),
             f"--rootdir={root.parent}",
             "-p",
             "no:cacheprovider",
@@ -409,6 +421,10 @@ class PytestMode(SubprocessRun):
             **run.get("env", {}),
             PROGRESS_ENV: str(run_dir / "progress.jsonl"),
         }
+        # The child's pytest options are the runner's alone: whatever the agent
+        # inherited is dropped, so PYTEST_ADDOPTS is only ever the secrets below.
+        env.pop("PYTEST_ADDOPTS", None)
+        env.pop("PYTEST_PLUGINS", None)
         if secret:
             # Never on argv: argv is visible in ps and recorded in status.
             env["PYTEST_ADDOPTS"] = shlex.join(secret)
@@ -426,7 +442,11 @@ class PytestMode(SubprocessRun):
         run = self.context.run
         if run.get("test_names"):
             return ["--test-names", " ".join(run["test_names"]), str(root)]
-        return [str(resolve_test_file(entry, root)) for entry in run["test_files"]]
+        # "--" ends the options. A valued option left dangling in run.args then
+        # fails the run; it cannot take a file as its value and silently drop
+        # the selection.
+        files = [str(resolve_test_file(entry, root)) for entry in run["test_files"]]
+        return ["--", *files]
 
     def summary(self, exit_code: int | None, *, cancelled: bool) -> dict[str, Any]:
         """Replaced in Task 13.
