@@ -16,6 +16,7 @@ ROOT_ENV = "BOARDFARM_PYTEST_ROOT"
 RUN_FIELDS = frozenset({"test_names", "test_files", "args", "env"})
 # --test-names is the runner's: in a test_files run it would deselect inside
 # the files, and run.test_names already says which names to run.
+# --board-type and --board-labels pick a board, as their options do.
 RUNNER_FLAGS = frozenset(
     {
         "--rootdir",
@@ -27,10 +28,15 @@ RUNNER_FLAGS = frozenset(
         "--env-config",
         "--inventory-config",
         "--save-console-logs",
+        "--board-type",
+        "--board-labels",
         "--test-names",
     }
 )
-# --pyargs selects tests by package, --basetemp makes pytest delete its target, --log-file overwrites what it names, the run's own logs included.
+# Refused in run.args: --pyargs selects tests by package, --basetemp makes
+# pytest delete its target, --log-file overwrites what it names, the run's
+# own logs included. These guard against accidents, not abuse: -o addopts=...
+# or an @file can still pass flags (spec §5.7: run.args is not a sandbox).
 REFUSED_FLAGS = frozenset({"--pyargs", "--basetemp", "--log-file"})
 # board_type and board_labels would make lockable resources lock some other
 # board than the one control leased.
@@ -76,6 +82,27 @@ def suite_root() -> Path:
     return root
 
 
+def _refuse_nul(text: str, field: str) -> None:
+    if "\x00" in text:
+        msg = f"{field} contains a NUL byte"
+        raise ModeRequestError(msg)
+
+
+def _names_path(name: str, root: Path) -> bool:
+    try:
+        return any((base / name).exists() for base in (root, root.parent))
+    except OSError:
+        # A name the filesystem cannot probe (too long, say) names no path.
+        return False
+
+
+def _is_file(path: Path) -> bool:
+    try:
+        return path.is_file()
+    except OSError:
+        return False
+
+
 def resolve_test_file(entry: str, root: Path) -> Path:
     """Return the test file *entry* names, refusing anything but a plain file path.
 
@@ -87,6 +114,7 @@ def resolve_test_file(entry: str, root: Path) -> Path:
     :rtype: Path
     :raises ModeRequestError: when *entry* is not one ``.py`` file in the suite
     """
+    _refuse_nul(entry, f"test file {entry!r}")
     relative = Path(entry)
     if (
         relative.is_absolute()
@@ -96,12 +124,18 @@ def resolve_test_file(entry: str, root: Path) -> Path:
     ):
         msg = f"test file {entry!r} must be a plain path relative to the suite root"
         raise ModeRequestError(msg)
-    path = (root / relative).resolve()
+    not_a_file = f"test file {entry!r} is not a .py file in the suite"
+    try:
+        path = (root / relative).resolve()
+    except (OSError, RuntimeError, ValueError):
+        # RuntimeError: pathlib raises it for a symlink loop on Python 3.11.
+        msg = not_a_file
+        raise ModeRequestError(msg) from None
     if not path.is_relative_to(root):
         msg = f"test file {entry!r} resolves outside the suite"
         raise ModeRequestError(msg)
-    if path.suffix != ".py" or not path.is_file():
-        msg = f"test file {entry!r} is not a .py file in the suite"
+    if path.suffix != ".py" or not _is_file(path):
+        msg = not_a_file
         raise ModeRequestError(msg)
     return path
 
@@ -138,6 +172,33 @@ def _strings(value: object, field: str) -> list[str]:
     return value
 
 
+def _check_arg(arg: str, root: Path) -> None:
+    _refuse_nul(arg, f"run.args item {arg!r}")
+    flag = arg.split("=", 1)[0]
+    if flag in RUNNER_FLAGS:
+        msg = f"{flag} is set by the runner"
+        raise ModeRequestError(msg)
+    if flag in REFUSED_FLAGS:
+        msg = f"{flag} is not allowed in run.args"
+        raise ModeRequestError(msg)
+    if arg.startswith("--") and is_secret_key(flag):
+        msg = (
+            f"{flag} carries a credential: pass it in options.plugin_args,"
+            " which never reaches argv"
+        )
+        raise ModeRequestError(msg)
+    if not arg.startswith("-") and _names_path(arg.split("::", 1)[0], root):
+        # The suite has directories named like markers (voice, wifi), so
+        # "-m voice" is refused too; "-m=voice" works. A node id adds tests
+        # just as a path does, so only the part before "::" is probed.
+        msg = (
+            f"run.args may not add test paths or node ids ({arg!r}):"
+            " select tests with run.test_names or run.test_files, and"
+            " join an option to its value with '=', e.g. -m=voice"
+        )
+        raise ModeRequestError(msg)
+
+
 class PytestMode(SubprocessRun):
     """Run pytest with the session's boardfarm options and the requested tests."""
 
@@ -165,6 +226,7 @@ class PytestMode(SubprocessRun):
                 if any(char.isspace() for char in name):
                     msg = f"test name {name!r} contains whitespace"
                     raise ModeRequestError(msg)
+                _refuse_nul(name, f"test name {name!r}")
         else:
             for entry in _strings(files, "test_files"):
                 resolve_test_file(entry, root)
@@ -188,32 +250,7 @@ class PytestMode(SubprocessRun):
             msg = "run.args must be a list of strings"
             raise ModeRequestError(msg)
         for arg in args:
-            flag = arg.split("=", 1)[0]
-            if flag in RUNNER_FLAGS:
-                msg = f"{flag} is set by the runner"
-                raise ModeRequestError(msg)
-            if flag in REFUSED_FLAGS:
-                msg = f"{flag} is not allowed in run.args"
-                raise ModeRequestError(msg)
-            if arg.startswith("-") and is_secret_key(flag):
-                msg = (
-                    f"{flag} carries a credential: pass it in options.plugin_args,"
-                    " which never reaches argv"
-                )
-                raise ModeRequestError(msg)
-            if not arg.startswith("-") and (
-                "::" in arg
-                or any((base / arg).exists() for base in (root, root.parent))
-            ):
-                # The suite has directories named like markers (voice, wifi),
-                # so "-m voice" is refused too; "-m=voice" works. A node id
-                # adds tests just as a path does.
-                msg = (
-                    f"run.args may not add test paths or node ids ({arg!r}):"
-                    " select tests with run.test_names or run.test_files, and"
-                    " join an option to its value with '=', e.g. -m=voice"
-                )
-                raise ModeRequestError(msg)
+            _check_arg(arg, root)
 
     @staticmethod
     def _check_env(env: object) -> None:
@@ -223,6 +260,9 @@ class PytestMode(SubprocessRun):
         ):
             msg = "run.env must map names to strings"
             raise ModeRequestError(msg)
+        for key, value in env.items():
+            _refuse_nul(key, f"run.env name {key!r}")
+            _refuse_nul(value, f"run.env value for {key!r}")
         reserved = sorted(RESERVED_ENV & env.keys())
         if reserved:
             msg = f"run.env may not set {', '.join(reserved)}"
@@ -242,6 +282,9 @@ class PytestMode(SubprocessRun):
             if action.option_strings
         }
         options = dict(self.context.options)
+        if "plugin_args" in options and not isinstance(options["plugin_args"], dict):
+            msg = "options.plugin_args must be an object"
+            raise ModeRequestError(msg)
         merged: dict[str, Any] = {
             **{key: value for key, value in options.items() if key != "plugin_args"},
             **(options.get("plugin_args") or {}),
@@ -260,6 +303,9 @@ class PytestMode(SubprocessRun):
                 raise ModeRequestError(msg)
             if isinstance(value, (dict, list)):
                 msg = f"option {dest} must be a string, number or boolean"
+                raise ModeRequestError(msg)
+            if action.nargs == 0 and not isinstance(value, bool):
+                msg = f"option {dest} takes true or false"
                 raise ModeRequestError(msg)
             (secret if is_secret_key(dest) else public).extend(
                 option_flag(action, value)
