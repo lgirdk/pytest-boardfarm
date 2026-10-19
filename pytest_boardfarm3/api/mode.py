@@ -154,7 +154,7 @@ def option_flag(action: argparse.Action, value: object) -> list[str]:
     :type action: argparse.Action
     :param value: the option's value
     :type value: object
-    :return: the flag and its value, the bare flag, or nothing
+    :return: the flag with its value, the bare flag, or nothing
     :rtype: list[str]
     """
     flag = next(
@@ -165,7 +165,8 @@ def option_flag(action: argparse.Action, value: object) -> list[str]:
         return [flag] if bool(value) == bool(action.const) else []
     if value is None or value == "":
         return []
-    return [flag, str(value)]
+    # One token: argparse reads a separate "-..." value as a flag.
+    return [f"{flag}={value}"]
 
 
 def _strings(value: object, field: str) -> list[str]:
@@ -179,21 +180,37 @@ def _strings(value: object, field: str) -> list[str]:
     return value
 
 
-def _check_arg(arg: str, root: Path) -> None:
-    _refuse_nul(arg, f"run.args item {arg!r}")
+def _flag_problem(arg: str, source: str) -> str | None:
+    """Return why the flag in *arg* is refused in *source*, or None if allowed.
+
+    run.args and the lab defaults share these rules: the runner's own flags,
+    the refused flags, and credentials, which never go on argv.
+
+    :param arg: one argv token
+    :type arg: str
+    :param source: what the token came from, named in a refusal
+    :type source: str
+    :return: the refusal, or None
+    :rtype: str | None
+    """
     flag = arg.split("=", 1)[0]
     if flag in RUNNER_FLAGS:
-        msg = f"{flag} is set by the runner"
-        raise ModeRequestError(msg)
+        return f"{flag} is set by the runner"
     if flag in REFUSED_FLAGS:
-        msg = f"{flag} is not allowed in run.args"
-        raise ModeRequestError(msg)
+        return f"{flag} is not allowed in {source}"
     if arg.startswith("--") and is_secret_key(flag):
-        msg = (
+        return (
             f"{flag} carries a credential: pass it in options.plugin_args,"
             " which never reaches argv"
         )
-        raise ModeRequestError(msg)
+    return None
+
+
+def _check_arg(arg: str, root: Path) -> None:
+    _refuse_nul(arg, f"run.args item {arg!r}")
+    problem = _flag_problem(arg, "run.args")
+    if problem is not None:
+        raise ModeRequestError(problem)
     if not arg.startswith("-") and _names_path(arg.split("::", 1)[0], root):
         # The suite has directories named like markers (voice, wifi), so
         # "-m voice" is refused too; "-m=voice" works. A node id adds tests
@@ -204,6 +221,25 @@ def _check_arg(arg: str, root: Path) -> None:
             " join an option to its value with '=', e.g. -m=voice"
         )
         raise ModeRequestError(msg)
+
+
+def _check_lab_defaults(text: str) -> None:
+    """Refuse lab defaults that would take the board or put a credential on argv.
+
+    :param text: the value of ``BOARDFARM_PYTEST_ARGS``
+    :type text: str
+    :raises ModeRequestError: naming the first refused token
+    """
+    try:
+        tokens = shlex.split(text)
+    except ValueError as exc:
+        msg = f"{ARGS_ENV}: not valid shell-style text ({exc})"
+        raise ModeRequestError(msg) from None
+    for token in tokens:
+        problem = _flag_problem(token, "lab defaults")
+        if problem is not None:
+            msg = f"{ARGS_ENV}: {problem}"
+            raise ModeRequestError(msg)
 
 
 class PytestMode(SubprocessRun):
@@ -239,6 +275,7 @@ class PytestMode(SubprocessRun):
                 resolve_test_file(entry, root)
         self._check_args(run.get("args", []), root)
         self._check_env(run.get("env", {}))
+        _check_lab_defaults(os.environ.get(ARGS_ENV, ""))
         self.option_flags()
 
     def _check_payload(self) -> None:
@@ -322,8 +359,9 @@ class PytestMode(SubprocessRun):
     def command(self) -> Command:
         """Build the pytest command: boardfarm's flags plus the tests to run.
 
-        Later arguments win: lab defaults, then the session's options, then
-        the runner's own report flags, then ``run.args``, then the selection.
+        Later arguments win (argparse keeps the last value): the lab defaults
+        come first, then the runner's identity flags, the session's options,
+        the runner's own report flags, ``run.args``, and the selection.
 
         :return: argv, environment, working directory and display form
         :rtype: Command
@@ -344,6 +382,8 @@ class PytestMode(SubprocessRun):
             sys.executable,
             "-m",
             "pytest",
+            # Lab defaults first: every flag after them wins over them.
+            *shlex.split(os.environ.get(ARGS_ENV, "")),
             f"--rootdir={root.parent}",
             "-p",
             "no:cacheprovider",
@@ -355,7 +395,6 @@ class PytestMode(SubprocessRun):
             str(env_file),
             "--inventory-config",
             str(inventory_file),
-            *shlex.split(os.environ.get(ARGS_ENV, "")),
             *public,
             f"--junitxml={run_dir / 'junit.xml'}",
             f"--html={run_dir / 'report.html'}",
@@ -373,7 +412,9 @@ class PytestMode(SubprocessRun):
         if secret:
             # Never on argv: argv is visible in ps and recorded in status.
             env["PYTEST_ADDOPTS"] = shlex.join(secret)
-        hidden = [arg if arg.startswith("--") else "***" for arg in secret]
+        hidden = [
+            arg.split("=", 1)[0] + "=***" if "=" in arg else arg for arg in secret
+        ]
         return Command(
             argv=argv,
             env=env,

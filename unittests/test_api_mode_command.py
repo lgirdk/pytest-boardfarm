@@ -11,7 +11,7 @@ import pytest
 
 pytest.importorskip("boardfarm3.api.modes")
 
-from _api_helpers import make_mode
+from _api_helpers import boardfarm_flags, make_mode
 
 from pytest_boardfarm3.api.mode import ARGS_ENV, PROGRESS_ENV
 
@@ -83,8 +83,9 @@ def test_options_follow_the_lab_defaults_and_run_args_come_last(
         .command()
         .argv
     )
-    assert argv.index("http://lab:8000") < argv.index("http://other:8002")
-    assert argv.index("http://other:8002") < argv.index("not wifi")
+    other = "--loc-res-url=http://other:8002"
+    assert argv.index("http://lab:8000") < argv.index(other)
+    assert argv.index(other) < argv.index("not wifi")
     assert "--skip-boot" in argv
     assert "--legacy" not in argv
 
@@ -96,10 +97,9 @@ def test_secret_options_travel_in_pytest_addopts_only(tmp_path: Path) -> None:
     ).command()
     assert "s3cret" not in " ".join(command.argv)
     assert shlex.split(command.env["PYTEST_ADDOPTS"]) == [
-        "--ldap-credentials",
-        "user;s3cret",
+        "--ldap-credentials=user;s3cret"
     ]
-    assert command.display[-2:] == ["--ldap-credentials", "***"]
+    assert command.display[-1:] == ["--ldap-credentials=***"]
     assert "s3cret" not in " ".join(command.display)
 
 
@@ -109,3 +109,38 @@ def test_run_env_and_the_progress_file_reach_the_child(tmp_path: Path) -> None:
     assert command.env["UIM_USR"] == "svc"
     assert command.env[PROGRESS_ENV] == str(tmp_path / "run" / "progress.jsonl")
     assert "PYTEST_ADDOPTS" not in command.env
+
+
+@pytest.mark.usefixtures("suite")
+def test_lab_defaults_come_first_so_the_runner_flags_win(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv(ARGS_ENV, "--board-name other")
+    argv = make_mode(tmp_path, _NAMES).command().argv
+    assert argv[3:5] == ["--board-name", "other"]
+    boards = [argv[i + 1] for i, arg in enumerate(argv) if arg == "--board-name"]
+    assert boards == ["other", "board-1"]
+
+
+@pytest.mark.usefixtures("suite")
+@pytest.mark.parametrize("secret", ["-abc", "--hunter2"])
+def test_a_secret_that_looks_like_a_flag_stays_hidden_and_parses(
+    tmp_path: Path, secret: str
+) -> None:
+    command = make_mode(
+        tmp_path, _NAMES, {"plugin_args": {"ldap_credentials": secret}}
+    ).command()
+    assert secret not in " ".join([*command.argv, *command.display])
+    parsed = boardfarm_flags().parse_args(shlex.split(command.env["PYTEST_ADDOPTS"]))
+    assert parsed.ldap_credentials == secret
+
+
+@pytest.mark.usefixtures("suite")
+def test_a_public_value_that_starts_with_a_dash_stays_one_token(
+    tmp_path: Path,
+) -> None:
+    options = {"plugin_args": {"loc_res_url": "-x"}}
+    argv = make_mode(tmp_path, _NAMES, options).command().argv
+    flags = [arg for arg in argv if arg.startswith("--loc-res-url")]
+    assert flags == ["--loc-res-url=-x"]
+    assert boardfarm_flags().parse_args(flags).loc_res_url == "-x"
