@@ -32,7 +32,7 @@ def _flag_value(argv: list[str], flag: str) -> str:
 def test_test_names_become_a_filter_over_the_suite(tmp_path: Path, suite: Path) -> None:
     command = make_mode(tmp_path, {"test_names": ["MVX_TST-1", "MVX_TST-2"]}).command()
     assert command.argv[:3] == [sys.executable, "-m", "pytest"]
-    assert command.argv[-3:] == ["--test-names", "MVX_TST-1 MVX_TST-2", str(suite)]
+    assert command.argv[-2:] == ["--test-names=MVX_TST-1 MVX_TST-2", str(suite)]
     assert f"--rootdir={suite.parent}" in command.argv
     assert command.cwd == suite.parent
 
@@ -40,7 +40,7 @@ def test_test_names_become_a_filter_over_the_suite(tmp_path: Path, suite: Path) 
 def test_test_files_are_passed_one_by_one(tmp_path: Path, suite: Path) -> None:
     command = make_mode(tmp_path, {"test_files": ["voice/test_call.py"]}).command()
     assert command.argv[-1] == str(suite / "voice" / "test_call.py")
-    assert "--test-names" not in command.argv
+    assert not [arg for arg in command.argv if arg.startswith("--test-names")]
 
 
 @pytest.mark.usefixtures("suite")
@@ -92,7 +92,7 @@ def test_payload_files_are_written_privately(tmp_path: Path) -> None:
 def test_options_follow_the_lab_defaults_and_run_args_come_last(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setenv(ARGS_ENV, "--loc-res-url http://lab:8000")
+    monkeypatch.setenv(ARGS_ENV, "--loc-res-url=http://lab:8000")
     argv = (
         make_mode(
             tmp_path,
@@ -107,7 +107,7 @@ def test_options_follow_the_lab_defaults_and_run_args_come_last(
         .argv
     )
     other = "--loc-res-url=http://other:8002"
-    assert argv.index("http://lab:8000") < argv.index(other)
+    assert argv.index("--loc-res-url=http://lab:8000") < argv.index(other)
     assert argv.index(other) < argv.index("not wifi")
     assert "--skip-boot" in argv
     assert "--legacy" not in argv
@@ -145,10 +145,10 @@ def test_the_child_output_is_unbuffered_whatever_run_env_says(tmp_path: Path) ->
 def test_lab_defaults_come_first_so_the_runner_flags_win(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setenv(ARGS_ENV, "--board-name other")
+    monkeypatch.setenv(ARGS_ENV, "--board-name=other")
     argv = make_mode(tmp_path, _NAMES).command().argv
-    assert argv[3:5] == ["--board-name", "other"]
-    assert argv.index("other") < argv.index("--board-name=board-1")
+    assert argv[3] == "--board-name=other"
+    assert argv.index("--board-name=other") < argv.index("--board-name=board-1")
 
 
 @pytest.mark.usefixtures("suite")

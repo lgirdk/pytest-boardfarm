@@ -177,11 +177,11 @@ def test_an_agent_without_a_suite_refuses_every_run(
 @pytest.mark.parametrize(
     ("lab_defaults", "message"),
     [
-        ("--board-name other", "set by the runner"),
-        ("--board-labels x", "set by the runner"),
-        ("--ldap-credentials u;p", "carries a credential"),
-        ("--pyargs tests", "not allowed in lab defaults"),
-        ('--loc-res-url "http://lab', "not valid shell-style text"),
+        ("--board-name=other", "set by the runner"),
+        ("--board-labels=x", "set by the runner"),
+        ("--ldap-credentials=u;p", "carries a credential"),
+        ("--pyargs=tests", "not allowed in lab defaults"),
+        ('--loc-res-url="http://lab', "not valid shell-style text"),
     ],
 )
 def test_a_lab_default_the_runner_owns_is_refused(
@@ -193,8 +193,30 @@ def test_a_lab_default_the_runner_owns_is_refused(
 
 
 @pytest.mark.usefixtures("suite")
+@pytest.mark.parametrize(
+    ("lab_defaults", "token"),
+    [
+        ("--loc-res-url http://lab:8000", "http://lab:8000"),
+        # A value that names a path pulls pytest's ini search above the suite.
+        ("--loc-res-url /usr", "/usr"),
+        ("tests", "tests"),
+    ],
+)
+def test_a_lab_default_that_is_not_an_option_is_refused(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, lab_defaults: str, token: str
+) -> None:
+    monkeypatch.setenv(ARGS_ENV, lab_defaults)
+    with pytest.raises(ModeRequestError) as refused:
+        make_mode(tmp_path, _NAMES).validate()
+    assert str(refused.value) == (
+        f"{ARGS_ENV}: {token!r} is not an option:"
+        " write each lab default as --flag=value"
+    )
+
+
+@pytest.mark.usefixtures("suite")
 def test_a_lab_default_url_is_accepted(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setenv(ARGS_ENV, "--loc-res-url http://lab:8000")
+    monkeypatch.setenv(ARGS_ENV, "--loc-res-url=http://x:8000")
     make_mode(tmp_path, _NAMES).validate()
