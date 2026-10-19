@@ -13,6 +13,8 @@ from boardfarm3.api.errors import scrub
 from boardfarm3.api.modes import Command, ModeRequestError, SubprocessRun
 from boardfarm3.api.redact import is_secret_key
 
+from pytest_boardfarm3.api.results import junit_counts, outcome, read_progress
+
 if TYPE_CHECKING:
     import argparse
 
@@ -449,12 +451,28 @@ class PytestMode(SubprocessRun):
         return ["--", *files]
 
     def summary(self, exit_code: int | None, *, cancelled: bool) -> dict[str, Any]:
-        """Replaced in Task 13.
+        """Return the run's outcome, counts, current test and selection.
 
-        :param exit_code: unused until Task 13
+        :param exit_code: pytest's exit code, or None while it runs
         :type exit_code: int | None
-        :param cancelled: unused until Task 13
+        :param cancelled: whether the agent cancelled the run
         :type cancelled: bool
-        :raises NotImplementedError: always, until Task 13
-        """  # noqa: D401  # placeholder, replaced in Task 13
-        raise NotImplementedError
+        :return: fields merged into the run status
+        :rtype: dict[str, Any]
+        """
+        run_dir = self.context.run_dir
+        progress = read_progress(run_dir / "progress.jsonl")
+        counts = progress.counts
+        if exit_code is not None:
+            counts = junit_counts(run_dir / "junit.xml") or counts
+        run = self.context.run
+        return {
+            "outcome": outcome(exit_code, cancelled=cancelled),
+            "counts": counts,
+            "current_test": progress.current_test if exit_code is None else None,
+            "unmatched": progress.unmatched,
+            "selection": {
+                key: run[key] for key in ("test_names", "test_files") if key in run
+            },
+            "env_keys": sorted(run.get("env", {})),
+        }
