@@ -239,6 +239,20 @@ def test_a_relative_results_path_is_relative_to_the_suites_parent(
     assert not (tmp_path / "results").exists()
 
 
+def test_a_relative_run_dir_still_gets_a_link_that_resolves(
+    tmp_path: Path, suite: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # BOARDFARM_ARTIFACT_DIR may be relative. A relative link target would
+    # resolve against the link's own directory, the suite's parent, and dangle.
+    monkeypatch.chdir(tmp_path)
+    Path("rel-artifacts").mkdir()
+    link = suite.parent / "results"
+    monkeypatch.setenv(RESULTS_ENV, str(link))
+    make_mode(Path("rel-artifacts"), _NAMES).command()
+    assert link.readlink() == tmp_path / "rel-artifacts" / "run" / "results"
+    assert link.is_dir()
+
+
 @pytest.mark.parametrize("earlier_run_kept", [True, False])
 def test_a_stale_results_link_is_pointed_at_this_run(
     tmp_path: Path,

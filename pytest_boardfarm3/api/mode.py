@@ -410,7 +410,8 @@ class PytestMode(SubprocessRun):
             return
         # A relative value is relative to the child's working directory.
         path = root.parent / value
-        target = self.context.run_dir / "results"
+        # Absolute: a relative link target resolves against the link's directory.
+        target = (self.context.run_dir / "results").absolute()
         try:
             target.mkdir(parents=True, exist_ok=True)
             if path.is_symlink():
