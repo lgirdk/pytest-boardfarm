@@ -21,7 +21,7 @@ It adapts Boardfarm's plugin/runner lifecycle into Pytest sessions and exposes c
 > **Prerequisites**
 >
 > - Boardfarm must be installed and available on the Python path (the plugin expects boardfarm3 APIs).
-> - Python 3.11+ is recommended (Boardfarm uses modern Python features).
+> - Python 3.11+ is required (Boardfarm uses modern Python features).
 > - Pytest (and optionally pytest-html if you want HTML reports).
 
 ---
@@ -265,6 +265,7 @@ This provides a compact test execution summary together with environment metadat
 - The plugin exposes a minimal set of early fixtures so small helper functionality can be used even when full deployment is not performed.
 - The `BoardfarmPlugin` uses hookwrapper-style pytest hooks to capture setup and teardown logs and to integrate cleanly with pytest's logging plugin.
 - For extending functionality, add command-line args via `boardfarm_add_cmdline_args`, register device classes using `boardfarm_add_devices` / `boardfarm_register_devices`, and implement device hooks in plugin packages.
+- `nox -s lint test` lints and tests on Python 3.11 to 3.14. Lint uses the ruff version `.pre-commit-config.yaml` pins. The API mode tests need `boardfarm3.api`, which the boardfarm3 on PyPI lacks, so they are skipped (and listed as skipped) unless `BOARDFARM3_SRC` points at a boardfarm checkout: `BOARDFARM3_SRC=../boardfarm nox -s test`.
 
 ### LLM-assisted test generation prompt — `pytest_boardfarm3/scripts/docs/boardfarm3_pytest_generator.md` *(WIP)*
 

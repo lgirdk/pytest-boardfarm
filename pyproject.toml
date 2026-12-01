@@ -128,6 +128,7 @@ convention = "pep257"
 docstring-code-format = true
 
 [tool.pytest.ini_options]
+addopts = "-rs"
 log_cli = true
 log_level = "DEBUG"
 log_date_format = "%Y-%m-%d %H:%M:%S"
