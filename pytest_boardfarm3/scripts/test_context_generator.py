@@ -36,8 +36,6 @@ if TYPE_CHECKING:
     from collections.abc import Callable
 
 logger = logging.getLogger(__name__)
-handler = logging.StreamHandler(sys.stdout)
-logger.addHandler(handler)
 logger.setLevel(logging.INFO)
 ROOT = Path(__file__).resolve().parent
 DEFAULT_PROMPT = ROOT / "docs/boardfarm3_pytest_generator.md"
@@ -655,9 +653,7 @@ def main(argv: list[str] | None = None) -> int:
         templates.append((cls, members))
 
     if not templates:
-        logger.info(
-            "error: discovered classes but none had public members", file=sys.stderr
-        )
+        logger.error("error: discovered classes but none had public members")
         return 3
 
     content = assemble_md(templates)
@@ -683,4 +679,6 @@ def main(argv: list[str] | None = None) -> int:
 
 
 if __name__ == "__main__":
+    # Messages go to stderr so that --dry-run's stdout carries only the .md.
+    logger.addHandler(logging.StreamHandler(sys.stderr))
     raise SystemExit(main())
