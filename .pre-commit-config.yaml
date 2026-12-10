@@ -47,6 +47,8 @@ repos:
           - id: nox
             name: nox
             entry: nox
+            # Remove once the image is updated with more version of Python
+            args: [-p, "3.11"]
             language: system
             stages: [pre-push]
             pass_filenames: false
