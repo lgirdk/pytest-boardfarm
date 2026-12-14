@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import copy
 import logging
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING
@@ -30,6 +31,41 @@ if TYPE_CHECKING:
 BOARDFARM_PLUGIN_NAME = "_boardfarm"
 
 THIS_TZ = datetime.now(UTC).astimezone().tzinfo
+
+
+def _live_logging_enabled(config: Config) -> bool:
+    """Tell whether pytest prints log records live, as its logging plugin does.
+
+    :param config: pytest config
+    :type config: Config
+    :return: True when ``log_cli`` or ``--log-cli-level`` is set
+    :rtype: bool
+    """
+    return config.getoption("log_cli_level", None) is not None or bool(
+        config.getini("log_cli")
+    )
+
+
+def _logging_config(live_logging: bool) -> dict:
+    """Return the logging config to install for this pytest session.
+
+    With live logging on, pytest attaches its own handler to the root logger
+    and to every non-propagating logger (pexpect, httpcore), so it already
+    prints every record. A handler of ours on any of them would print each
+    record a second time, so none of them gets one: the config then only
+    sets levels and propagation.
+
+    :param live_logging: whether pytest's live logging is enabled
+    :type live_logging: bool
+    :return: a copy of LOGGING_CONFIG, adjusted for live logging
+    :rtype: dict
+    """
+    logging_config = copy.deepcopy(LOGGING_CONFIG)
+    if live_logging:
+        logging_config["root"]["handlers"] = []
+        for logger in logging_config.get("loggers", {}).values():
+            logger["handlers"] = []
+    return logging_config
 
 
 class BoardfarmPlugin:
@@ -160,7 +196,7 @@ class BoardfarmPlugin:
         :param config: pytest config
         :type config: Config
         """
-        logging.config.dictConfig(LOGGING_CONFIG)
+        logging.config.dictConfig(_logging_config(_live_logging_enabled(config)))
         config.addinivalue_line(
             "markers",
             "env_req(env_req: Dict): mark test with environment request. Skip"
