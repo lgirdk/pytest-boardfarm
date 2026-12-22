@@ -4,7 +4,7 @@ requires = ["uv_build>=0.9,<0.10"]
 
 [project]
 name = "pytest_boardfarm3"
-version = "2026.12.22"
+version = "2026.12.23a0"
 description = "Integrate boardfarm as a pytest plugin."
 readme = "README.md"
 requires-python = ">=3.11"
@@ -65,7 +65,7 @@ module-root = ""
 bump_message = "Bump version to $new_version"
 name = "cz_conventional_commits"
 tag_format = "$version"
-version = "2026.12.22"
+version = "2026.12.23a0"
 version_files = [
     "pytest_boardfarm3/__init__.py:__version__",
     "pyproject.toml:^version",
